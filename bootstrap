@@ -65,6 +65,6 @@ aclocal -I m4 --install && \
   autoconf && \
   autoheader && \
   automake -a -c --gnu || \
-  echo "Trying with autoreconf..." &&
-  autoreconf -vi ${1+"$@"} || \
-  echo "*** Failed to build autoconf output files ***" >&2
+  { echo "Trying with autoreconf..."; autoreconf -vi ${1+"$@"} || \
+      { echo "*** Failed to build autoconf output files ***" >&2; exit 1; }
+  }
