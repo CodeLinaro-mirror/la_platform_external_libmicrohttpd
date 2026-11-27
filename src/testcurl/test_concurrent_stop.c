@@ -146,6 +146,13 @@ copyBuffer (void *ptr,
 }
 
 
+/**
+ * Set to non-zero right before MHD_stop_daemon() is called.
+ * Weak synchronisation only: the variable is 'volatile', no real
+ * inter-thread synchronisation is used. Enough for the test.
+ */
+static volatile int daemon_stopping;
+
 static enum MHD_Result
 ahc_echo (void *cls,
           struct MHD_Connection *connection,
@@ -174,7 +181,14 @@ ahc_echo (void *cls,
                             MHD_HTTP_OK,
                             response);
   if (ret == MHD_NO)
-    abort ();
+  {
+    /* MHD_queue_response() returns MHD_NO if the daemon is being stopped */
+    if (! daemon_stopping)
+      abort ();
+    /* Not an error of the application: let MHD close the connection
+       as a part of the daemon shutdown */
+    return MHD_YES;
+  }
   return ret;
 }
 
@@ -301,6 +315,7 @@ testMultithreadedGet (uint16_t port,
     port = dinfo->port;
   }
   client_error = CURLE_OK; /* clear client error state */
+  daemon_stopping = 0;
   p = start_gets (port);
   (void) sleep (1);
   start_watchdog (10, "daemon_stop() in testMultithreadedGet");
@@ -310,6 +325,7 @@ testMultithreadedGet (uint16_t port,
     fprintf (stderr, "libcurl reported at least one error: \"%s\"\n",
              curl_easy_strerror (client_error));
   }
+  daemon_stopping = 1;
   MHD_stop_daemon (d);
   stop_watchdog ();
   continue_requesting = 0;
@@ -347,6 +363,7 @@ testMultithreadedPoolGet (uint16_t port,
     port = dinfo->port;
   }
   client_error = CURLE_OK; /* clear client error state */
+  daemon_stopping = 0;
   p = start_gets (port);
   (void) sleep (1);
   start_watchdog (10, "daemon_stop() in testMultithreadedPoolGet");
@@ -356,6 +373,7 @@ testMultithreadedPoolGet (uint16_t port,
     fprintf (stderr, "libcurl reported at least one error: \"%s\"\n",
              curl_easy_strerror (client_error));
   }
+  daemon_stopping = 1;
   MHD_stop_daemon (d);
   stop_watchdog ();
   continue_requesting = 0;

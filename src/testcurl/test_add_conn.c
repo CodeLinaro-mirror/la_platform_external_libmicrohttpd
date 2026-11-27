@@ -145,6 +145,14 @@ log_cb (void *cls,
 }
 
 
+/**
+ * Set to non-zero right before MHD_stop_daemon() is called
+ * with requests still being processed.
+ * Weak synchronisation only: the variable is 'volatile', no real
+ * inter-thread synchronisation is used. Enough for the test.
+ */
+static volatile int daemon_stopping;
+
 static enum MHD_Result
 ahc_echo (void *cls,
           struct MHD_Connection *connection,
@@ -212,8 +220,15 @@ ahc_echo (void *cls,
   MHD_destroy_response (response);
   if (ret == MHD_NO)
   {
-    fprintf (stderr, "Failed to queue response.\n");
-    _exit (19);
+    /* MHD_queue_response() returns MHD_NO if the daemon is being stopped */
+    if (! daemon_stopping)
+    {
+      fprintf (stderr, "Failed to queue response.\n");
+      _exit (19);
+    }
+    /* Not an error of the application: let MHD close the connection
+       as a part of the daemon shutdown */
+    return MHD_YES;
   }
   return ret;
 }
@@ -620,6 +635,7 @@ performTestCleanup (struct MHD_Daemon *d, unsigned int num_queries)
   unsigned int ret = 0; /* Return value */
 
   a_port = 0; /* auto-assign */
+  daemon_stopping = 0;
 
   if (0 >= num_queries)
     abort (); /* Test's API violation */
@@ -653,6 +669,7 @@ performTestCleanup (struct MHD_Daemon *d, unsigned int num_queries)
 
   /* Stop daemon while some of new connection are not yet
    * processed because of slow response to the first queries. */
+  daemon_stopping = 1;
   MHD_stop_daemon (d);
   (void) MHD_socket_close_ (aParam.lstn_sk);
 
