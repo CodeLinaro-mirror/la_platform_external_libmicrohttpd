@@ -265,6 +265,11 @@ check_PROGRAMS += \
   test_sha512_256
 endif
 
+if USE_THREADS
+check_PROGRAMS += \
+  test_stop_err_reply
+endif
+
 if HAVE_POSIX_THREADS
 if ENABLE_UPGRADE
 if USE_THREADS
@@ -720,6 +725,11 @@ test_dauth_userhash_LDADD = \
 test_mhd_version_SOURCES = \
   test_mhd_version.c
 test_mhd_version_LDADD = \
+  libmicrohttpd.la
+
+test_stop_err_reply_SOURCES = \
+  test_stop_err_reply.c test_helpers.h mhd_sockets.h
+test_stop_err_reply_LDADD = \
   libmicrohttpd.la
 
 .PHONY: update-po-POTFILES.in
