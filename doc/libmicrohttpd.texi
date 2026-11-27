@@ -1927,7 +1927,7 @@ response to transmit.
 
 Return @code{MHD_YES} on success or if message has been queued.  Return
 @code{MHD_NO}: if arguments are invalid (example: @code{NULL} pointer); on
-error (i.e. reply already sent).
+error (i.e. reply already sent); if the daemon is being stopped.
 @end deftypefun
 
 
