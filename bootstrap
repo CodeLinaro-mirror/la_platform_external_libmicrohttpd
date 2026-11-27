@@ -61,10 +61,10 @@ export WANT_AUTOCONF
 export WANT_AUTOMAKE
 
 aclocal -I m4 --install && \
-  libtoolize -c -i -v && \
+  libtoolize --install --copy --verbose && \
   autoconf && \
   autoheader && \
-  automake -a -c --gnu || \
+  automake --add-missing --copy --gnu || \
   { echo "Trying with autoreconf..."; autoreconf -vi ${1+"$@"} || \
       { echo "*** Failed to build autoconf output files ***" >&2; exit 1; }
   }
