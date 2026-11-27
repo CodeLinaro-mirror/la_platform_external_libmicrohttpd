@@ -60,11 +60,14 @@ WANT_AUTOMAKE=latest
 export WANT_AUTOCONF
 export WANT_AUTOMAKE
 
+# Double run of automake is intentional: only the second run forms the
+# final Makefile.in in the project root.
 aclocal -I m4 --install && \
   libtoolize --install --copy --verbose && \
   autoconf && \
   autoheader && \
-  automake --add-missing --copy --gnu || \
+  automake --add-missing --copy --gnu && \
+  automake --gnu || \
   { echo "Trying with autoreconf..."; autoreconf -vi ${1+"$@"} || \
       { echo "*** Failed to build autoconf output files ***" >&2; exit 1; }
   }
