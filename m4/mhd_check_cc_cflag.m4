@@ -1,42 +1,51 @@
 # SYNOPSIS
 #
-#   MHD_CHECK_CC_CFLAG([FLAG-TO-TEST], [VARIABLE-TO-PREPEND-CFLAGS],
+#   MHD_CHECK_CC_CFLAG([FLAG-TO-TEST], [PREPEND-VARIABLE],
 #                      [ACTION-IF-SUPPORTED], [ACTION-IF-NOT-SUPPORTED])
 #
 # DESCRIPTION
 #
-#   This macro checks whether the specific compiler flag is supported.
-#   The check is performing by prepending FLAG-TO-TEST to CFLAGS, then
-#   prepending value of VARIABLE-TO-PREPEND-CFLAGS (if any) to CFLAGS, and
-#   then performing compile and link test. If test succeed without warnings,
-#   then the flag is considered to be supported. Otherwise, if compile and link
-#   without test flag can be done without any warning, the flag is considered
-#   to be unsuppoted.
+#   Check whether the C compiler accepts FLAG-TO-TEST in CFLAGS by compiling
+#   and linking a small program. Run ACTION-IF-SUPPORTED on success or
+#   ACTION-IF-NOT-SUPPORTED on failure.
+#
+#   By default, place FLAG-TO-TEST before CFLAGS. If PREPEND-VARIABLE names
+#   another variable, place its flags before FLAG-TO-TEST. If it names CFLAGS
+#   itself, append FLAG-TO-TEST to the existing CFLAGS for this test.
+#
+#   If the program builds without warnings, accept the flag. Otherwise,
+#   retry without it. If the program now builds without warnings, reject
+#   the flag.
+#
+#   If both builds give warnings or errors, the diagnostics may be unrelated
+#   to the flag. Retry with the flag, dropping the extra options used to
+#   diagnose unknown or ignored flags. Accept the flag if the program compiles
+#   and links. In this last test, warnings cause failure only if the caller
+#   already treats them as errors.
 #
 #   Example usage:
 #
-#     MHD_CHECK_CC_CFLAG([-Wshadow], [additional_CFLAGS],
-#                        [additional_CFLAGS="${additional_CFLAGS} -Wshadow"])
+#     MHD_CHECK_CC_CFLAG([-Wall], [additional_CFLAGS],
+#                        [additional_CFLAGS="${additional_CFLAGS} -Wall"])
 #
-#   Defined cache variable used in check so if any test will not work
-#   correctly on some platform, user may simply fix it by giving cache
-#   variable in configure parameters, for example:
+#   To override the result for a flag, set its cache variable to yes or no.
+#   For example, this marks -Wall as unsupported without running its test.
 #
-#     ./configure mhd_cv_cc_fl_supp__Wshadow=no
+#     ./configure mhd_cv_cc_cfl_supp__Wall=no
 #
 #   This simplify building from source on exotic platforms as patching
 #   of configure.ac is not required to change results of tests.
 #
 # LICENSE
 #
-#   Copyright (c) 2022 Karlson2k (Evgeny Grin) <k2k@narod.ru>
+#   Copyright (c) 2022-2026 Karlson2k (Evgeny Grin)
 #
 #   Copying and distribution of this file, with or without modification, are
 #   permitted in any medium without royalty provided the copyright notice
 #   and this notice are preserved. This file is offered as-is, without any
 #   warranty.
 
-#serial 2
+#serial 3
 
 AC_DEFUN([MHD_CHECK_CC_CFLAG],[dnl
 _MHD_CHECK_CC_XFLAG([$1],[$2],[$3],[$4],[[CFLAGS]])dnl
@@ -44,9 +53,12 @@ _MHD_CHECK_CC_XFLAG([$1],[$2],[$3],[$4],[[CFLAGS]])dnl
 
 # SYNOPSIS
 #
-#   _MHD_CHECK_CC_XFLAG([FLAG-TO-TEST], [VARIABLE-TO-PREPEND-CFLAGS],
+#   _MHD_CHECK_CC_XFLAG([FLAG-TO-TEST], [PREPEND-VARIABLE],
 #                       [ACTION-IF-SUPPORTED], [ACTION-IF-NOT-SUPPORTED],
 #                       [CFLAGS|LDFLAGS])
+#
+#   Check whether the C compiler accepts FLAG-TO-TEST in CFLAGS or LDFLAGS,
+#   as selected by the last argument.
 #
 AC_DEFUN([_MHD_CHECK_CC_XFLAG],[dnl
   AC_PREREQ([2.64])dnl for AS_VAR_IF, m4_ifnblank
@@ -68,7 +80,7 @@ AC_DEFUN([_MHD_CHECK_CC_XFLAG],[dnl
 
 # SYNOPSIS
 #
-#   _MHD_CHECK_CC_XFLAG_BODY([FLAG-TO-TEST], [VARIABLE-TO-PREPEND-CFLAGS],
+#   _MHD_CHECK_CC_XFLAG_BODY([FLAG-TO-TEST], [PREPEND-VARIABLE],
 #                            [ACTION-IF-SUPPORTED], [ACTION-IF-NOT-SUPPORTED],
 #                            [VARIABLE-TO-ENABLE-WARNS], [CFLAGS|LDFLAGS])
 #
@@ -94,7 +106,7 @@ AC_DEFUN([_MHD_CHECK_CC_XFLAG_BODY],[dnl
       AS_VAR_PUSHDEF([save_xFLAGS_Var], [mhd_check_cc_flag_save_]XFLAGS)dnl
       AS_VAR_SET([save_xFLAGS_Var],["${XFLAGS}"])
       m4_ifnblank([$2],[dnl
-        m4_if(_mhd_norm_expd([$2]),[XFLAGS],
+        m4_if(_mhd_norm_expd([$2]),XFLAGS,
           [XFLAGS="${save_xFLAGS_Var} _mhd_norm_expd([$1]) $[]{_mhd_norm_expd([$5])}"],
           [XFLAGS="$[]{_mhd_norm_expd([$2])} _mhd_norm_expd([$1]) ${save_xFLAGS_Var} $[]{_mhd_norm_expd([$5])}"])
       ],[dnl
@@ -113,7 +125,7 @@ int main(void)
         [AS_VAR_SET([cv_Var],["yes"])],
         [ [#] Compile and link failed with test flag added
           m4_ifnblank([$2],[dnl
-            m4_if(_mhd_norm_expd([$2]),[XFLAGS],
+            m4_if(_mhd_norm_expd([$2]),XFLAGS,
               [XFLAGS="${save_xFLAGS_Var} $[]{_mhd_norm_expd([$5])}"],
               [XFLAGS="$[]{_mhd_norm_expd([$2])} ${save_xFLAGS_Var} $[]{_mhd_norm_expd([$5])}"])
           ],[dnl
@@ -123,7 +135,7 @@ int main(void)
             [AS_VAR_SET([cv_Var],["no"])],
             [ [#] Compile and link failed with test flag removed as well
               m4_ifnblank([$2],[dnl
-                m4_if(_mhd_norm_expd([$2]),[XFLAGS],
+                m4_if(_mhd_norm_expd([$2]),XFLAGS,
                   [XFLAGS="${save_xFLAGS_Var} _mhd_norm_expd([$1])"],
                   [XFLAGS="$[]{_mhd_norm_expd([$2])} _mhd_norm_expd([$1]) ${save_xFLAGS_Var}"])
               ],[dnl
