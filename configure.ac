@@ -385,8 +385,39 @@ AS_CASE([${enable_build_type}],[debug|debugger],
     )
     MHD_CHECK_ADD_CC_CFLAGS([-Wformat-overflow -Wformat-truncation -Wformat-security -Wformat-signedness], [CFLAGS_ac])
     MHD_CHECK_ADD_CC_CFLAGS([-Wmissing-include-dirs -Wshift-overflow=2 -Wstringop-overflow=4 -Walloc-zero], [CFLAGS_ac])
-    MHD_CHECK_ADD_CC_CFLAGS([-Wduplicated-branches -Wduplicated-cond -Wfloat-equal -Wshadow -Wpointer-arith], [CFLAGS_ac])
-    MHD_FIND_ADD_CC_CFLAG([CFLAGS_ac], [-Wshadow-all], [-Wshadow])
+    MHD_CHECK_ADD_CC_CFLAGS([-Wduplicated-branches -Wduplicated-cond -Wfloat-equal -Wpointer-arith], [CFLAGS_ac])
+    MHD_FIND_ADD_CC_CFLAG_CONDITION(
+      [
+        AS_VAR_PUSHDEF([mhd_cv_Shadow_suitable], [mhd_cv_cc_flag]MHD_CC_FOUND_FLAG_NAME[_suitable])dnl
+        AC_CACHE_CHECK([whether $CC MHD_CC_FOUND_FLAG_NAME works with system headers],
+          [mhd_cv_Shadow_suitable],
+          [
+            SAVE_ac_c_werror_flag="$ac_c_werror_flag"
+            ac_c_werror_flag=yes
+            CFLAGS="${CFLAGS_ac} $mhd_cc_found_flag ${user_CFLAGS}"
+            AC_COMPILE_IFELSE([AC_LANG_SOURCE([
+AC_INCLUDES_DEFAULT
+[
+int main(void)
+{
+  int daemon = 0;
+  return daemon;
+}
+                  ]]
+                )
+              ],
+              [AS_VAR_SET([mhd_cv_Shadow_suitable], [yes])],
+              [AS_VAR_SET([mhd_cv_Shadow_suitable], [no])]
+            )
+            CFLAGS="${user_CFLAGS}"
+            ac_c_werror_flag="$SAVE_ac_c_werror_flag"
+          ]
+        )
+        AS_VAR_IF([mhd_cv_Shadow_suitable], [yes], [], [mhd_cc_found_flag=])
+        AS_VAR_POPDEF([mhd_cv_Shadow_suitable])
+      ],
+      [CFLAGS_ac], [-Wshadow-all], [-Wshadow]
+    )
     MHD_CHECK_ADD_CC_CFLAGS([-Wbad-function-cast -Wcast-qual -Wwrite-strings -Wconversion], [CFLAGS_ac])
     MHD_FIND_ADD_CC_CFLAG([CFLAGS_ac], [-Wcast-align=strict], [-Wcast-align])
     MHD_CHECK_ADD_CC_CFLAGS([-Wjump-misses-init -Wlogical-op -Waggregate-return -Wstrict-prototypes], [CFLAGS_ac])
