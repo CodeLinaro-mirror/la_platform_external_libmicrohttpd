@@ -388,7 +388,7 @@ AS_CASE([${enable_build_type}],[debug|debugger],
     MHD_CHECK_ADD_CC_CFLAGS([-Wduplicated-branches -Wduplicated-cond -Wfloat-equal -Wpointer-arith], [CFLAGS_ac])
     MHD_FIND_ADD_CC_CFLAG_CONDITION(
       [
-        AS_VAR_PUSHDEF([mhd_cv_Shadow_suitable], [mhd_cv_cc_flag]MHD_CC_FOUND_FLAG_NAME[_suitable])dnl
+        AS_VAR_PUSHDEF([mhd_cv_Shadow_suitable], [mhd_cv_cc_flag[]MHD_CC_FOUND_FLAG_NAME[]_suitable])dnl
         AC_CACHE_CHECK([whether $CC MHD_CC_FOUND_FLAG_NAME works with system headers],
           [mhd_cv_Shadow_suitable],
           [
@@ -418,7 +418,39 @@ int main(void)
       ],
       [CFLAGS_ac], [-Wshadow-all], [-Wshadow]
     )
-    MHD_CHECK_ADD_CC_CFLAGS([-Wbad-function-cast -Wcast-qual -Wwrite-strings -Wconversion], [CFLAGS_ac])
+    MHD_CHECK_ADD_CC_CFLAGS([-Wbad-function-cast -Wcast-qual -Wwrite-strings], [CFLAGS_ac])
+    MHD_FIND_ADD_CC_CFLAG_CONDITION(
+      [
+        AC_CACHE_CHECK([whether $CC -Wconversion accepts 1 as an unsigned char argument without warnings],
+          [mhd_cv_cc_flag_Wconversion_suitable],
+          [
+            SAVE_ac_c_werror_flag="$ac_c_werror_flag"
+            ac_c_werror_flag=yes
+            CFLAGS="${CFLAGS_ac} $mhd_cc_found_flag ${user_CFLAGS}"
+            AC_COMPILE_IFELSE(
+              [AC_LANG_SOURCE([[
+static unsigned int accept_byte (unsigned char v)
+{
+  return v;
+}
+
+int main(void)
+{
+  unsigned long ret = accept_byte (1);
+  return (int) (ret - 1);
+}
+                ]])],
+              [mhd_cv_cc_flag_Wconversion_suitable=yes],
+              [mhd_cv_cc_flag_Wconversion_suitable=no]
+            )
+            CFLAGS="${user_CFLAGS}"
+            ac_c_werror_flag="$SAVE_ac_c_werror_flag"
+          ]
+        )
+        AS_VAR_IF([mhd_cv_cc_flag_Wconversion_suitable], [yes], [], [mhd_cc_found_flag=])
+      ],
+      [CFLAGS_ac], [-Wconversion]
+    )
     MHD_FIND_ADD_CC_CFLAG([CFLAGS_ac], [-Wcast-align=strict], [-Wcast-align])
     MHD_CHECK_ADD_CC_CFLAGS([-Wjump-misses-init -Wlogical-op -Waggregate-return -Wstrict-prototypes], [CFLAGS_ac])
     MHD_CHECK_ADD_CC_CFLAGS([-Wold-style-definition -Wmissing-declarations -Wmissing-prototypes], [CFLAGS_ac])
