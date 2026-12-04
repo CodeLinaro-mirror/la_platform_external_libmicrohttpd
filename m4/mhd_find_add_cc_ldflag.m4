@@ -18,8 +18,8 @@
 #
 #   Example usage:
 #
-#     MHD_CHECK_CC_LDFLAG([additional_LDFLAGS],
-#                         [-Wl,--strip-all], [-Wl,--strip-debug])
+#     MHD_FIND_ADD_CC_LDFLAG([additional_LDFLAGS],
+#                            [-Wl,--strip-all], [-Wl,--strip-debug])
 #
 #   Note: Unlike others MHD_CHECK_*CC_LDFLAG* macro, this macro uses another
 #   order of parameters.
@@ -33,7 +33,7 @@
 #   and this notice are preserved. This file is offered as-is, without any
 #   warranty.
 
-#serial 2
+#serial 3
 
 AC_DEFUN([MHD_FIND_ADD_CC_LDFLAG],[dnl
 _MHD_FIND_ADD_CC_XFLAG([[LDFLAGS]],[],[],$@)])

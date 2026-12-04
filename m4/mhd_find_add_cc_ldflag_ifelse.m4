@@ -16,18 +16,22 @@
 #   VARIABLE-TO-EXTEND and next flags are not checked. If compile-link cycle
 #   cannot be performed without warning with all tested flags, no flag is
 #   added to the VARIABLE-TO-EXTEND.
-#   If any suitable flag is found, ACTION-IF-FOUND is executed otherwise
-#   ACTION-IF-NOT-FOUND is executed. Found flag (if any) is available as
-#   value of shell variable $mhd_cc_found_flag during action execution.
+#   Run ACTION-IF-FOUND after adding the selected flag. If every candidate
+#   fails, run ACTION-IF-NOT-FOUND.
+#   In ACTION-IF-FOUND, the shell variable mhd_cc_found_flag holds the
+#   selected flag. Pass "$mhd_cc_found_flag" to shell functions that need it.
 #
 #   Example usage:
 #
-#     MHD_CHECK_CC_LDFLAG([],[AC_MSG_WARN([Stripping is not supported]),
-#                         [additional_LDFLAGS],
-#                         [-Wl,--strip-all], [-Wl,--strip-debug])
+#     MHD_FIND_ADD_CC_LDFLAG_IFELSE([], [AC_MSG_WARN([Stripping is not supported])],
+#                                   [additional_LDFLAGS],
+#                                   [-Wl,--strip-all], [-Wl,--strip-debug])
 #
 #   Note: Unlike others MHD_CHECK_*CC_LDFLAG* macro, this macro uses another
 #   order of parameters.
+#
+#   Note: When generating configure, Autoconf expands the M4 macro
+#   mhd_cc_found_flag to a shell variable name unique to each search.
 #
 # LICENSE
 #
@@ -38,7 +42,7 @@
 #   and this notice are preserved. This file is offered as-is, without any
 #   warranty.
 
-#serial 1
+#serial 2
 
 AC_DEFUN([MHD_FIND_ADD_CC_LDFLAG_IFELSE],[dnl
 _MHD_FIND_ADD_CC_XFLAG([[LDFLAGS]],$@)])
