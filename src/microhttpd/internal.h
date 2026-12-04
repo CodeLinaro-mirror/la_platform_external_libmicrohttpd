@@ -529,8 +529,8 @@ struct MHD_Response
 #endif
 
   /**
-   * The size of the response body.
-   * Set to #MHD_SIZE_UNKNOWN if size is not known.
+   * The size of the response body as declared at creation.
+   * Remains #MHD_SIZE_UNKNOWN if the size was not specified.
    */
   uint64_t total_size;
 

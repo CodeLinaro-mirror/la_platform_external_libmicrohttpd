@@ -1547,12 +1547,11 @@ try_ready_normal_body (struct MHD_Connection *connection)
   if (0 > ret)
   {
     /* either error or http 1.0 transfer, close socket! */
-    /* TODO: do not update total size, check whether response
-     * was really with unknown size */
-    response->total_size = connection->rp.rsp_write_position;
 #if defined(MHD_USE_POSIX_THREADS) || defined(MHD_USE_W32_THREADS)
     MHD_mutex_unlock_chk_ (&response->mutex);
 #endif
+    /* TODO: Check that total_size is MHD_SIZE_UNKNOWN before accepting EOF.
+       Otherwise report the premature end of the response as an error. */
     if (MHD_CONTENT_READER_END_OF_STREAM == ret)
       MHD_connection_close_ (connection,
                              MHD_REQUEST_TERMINATED_COMPLETED_OK);
@@ -1697,8 +1696,6 @@ try_ready_chunked_body (struct MHD_Connection *connection,
   if (MHD_CONTENT_READER_END_WITH_ERROR == ret)
   {
     /* error, close socket! */
-    /* TODO: remove update of the response size */
-    response->total_size = connection->rp.rsp_write_position;
 #if defined(MHD_USE_POSIX_THREADS) || defined(MHD_USE_W32_THREADS)
     MHD_mutex_unlock_chk_ (&response->mutex);
 #endif
@@ -1710,8 +1707,6 @@ try_ready_chunked_body (struct MHD_Connection *connection,
   if (MHD_CONTENT_READER_END_OF_STREAM == ret)
   {
     *p_finished = true;
-    /* TODO: remove update of the response size */
-    response->total_size = connection->rp.rsp_write_position;
     return MHD_YES;
   }
   if (0 == ret)
