@@ -26,14 +26,14 @@
 #
 # LICENSE
 #
-#   Copyright (c) 2022 Karlson2k (Evgeny Grin) <k2k@narod.ru>
+#   Copyright (c) 2022-2026 Karlson2k (Evgeny Grin)
 #
 #   Copying and distribution of this file, with or without modification, are
 #   permitted in any medium without royalty provided the copyright notice
 #   and this notice are preserved. This file is offered as-is, without any
 #   warranty.
 
-#serial 2
+#serial 3
 
 AC_DEFUN([MHD_FIND_ADD_CC_CFLAG],[dnl
 _MHD_FIND_ADD_CC_XFLAG([[CFLAGS]],[],[],$@)])
@@ -59,7 +59,6 @@ AC_DEFUN([_MHD_FIND_ADD_CC_XFLAG],[dnl
   m4_ifnblank([$2$3],[
     AS_IF([test -n "${mhd_cc_found_flag}"],[$2],[$3])
     AS_UNSET([mhd_cc_found_flag])
-    ])dnl
   ])dnl
 ])
 
