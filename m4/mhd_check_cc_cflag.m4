@@ -157,7 +157,7 @@ int main(void)
     ]
   )
   m4_ifnblank([$3$4],[dnl
-    AS_VAR_IF([cv_Var], ["yes"], [$3], m4_default_nblank([$4]))
+    AS_VAR_IF([cv_Var], ["yes"], [$3], [$4])
     ])dnl
   AS_VAR_POPDEF([cv_Var])dnl
   m4_popdef([XFLAGS])dnl
