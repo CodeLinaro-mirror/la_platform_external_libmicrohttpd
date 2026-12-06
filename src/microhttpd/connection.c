@@ -1538,6 +1538,9 @@ try_ready_normal_body (struct MHD_Connection *connection)
   }
 #endif /* _MHD_HAVE_SENDFILE */
 
+  /* The callback may overwrite the shared buffer before it fails;
+     the cached data is no longer valid from this point. */
+  response->data_size = 0;
   ret = response->crc (response->crc_cls,
                        connection->rp.rsp_write_position,
                        (char *) response->data,
