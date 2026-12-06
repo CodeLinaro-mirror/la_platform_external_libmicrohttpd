@@ -489,6 +489,12 @@ struct MHD_Response
   const char *data;
 
   /**
+   * The writable buffer for the content reader @e crc; @e data points to
+   * the same memory.  NULL if the response has no content reader.
+   */
+  char *writable_buffer;
+
+  /**
    * Closure to give to the content reader @e crc
    * and content reader free callback @e crfc.
    */
@@ -552,9 +558,10 @@ struct MHD_Response
   size_t data_size;
 
   /**
-   * Size of the writable data buffer @e data.
+   * Size of the @e writable_buffer.
+   * Zero if the response has no content reader.
    */
-  size_t data_buffer_size;
+  size_t writable_buffer_size;
 
   /**
    * Reference count for this response.  Free once the counter hits

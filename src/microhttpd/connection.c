@@ -1541,10 +1541,14 @@ try_ready_normal_body (struct MHD_Connection *connection)
   /* The callback may overwrite the shared buffer before it fails;
      the cached data is no longer valid from this point. */
   response->data_size = 0;
+  mhd_assert (NULL != response->writable_buffer);
+  mhd_assert (0 != response->writable_buffer_size);
+  mhd_assert (response->data == response->writable_buffer);
   ret = response->crc (response->crc_cls,
                        connection->rp.rsp_write_position,
-                       (char *) response->data,
-                       (size_t) MHD_MIN ((uint64_t) response->data_buffer_size,
+                       response->writable_buffer,
+                       (size_t) MHD_MIN ((uint64_t) response->
+                                         writable_buffer_size,
                                          response->total_size
                                          - connection->rp.rsp_write_position));
   if (0 > ret)
@@ -8326,6 +8330,15 @@ MHD_queue_response (struct MHD_Connection *connection,
 
   if ((NULL == connection) || (NULL == response))
     return MHD_NO;
+
+  /* Only responses with the content reader have the writable buffer,
+     their data is in this buffer */
+  mhd_assert ((NULL == response->crc) == \
+              (NULL == response->writable_buffer));
+  mhd_assert ((NULL == response->crc) == \
+              (0 == response->writable_buffer_size));
+  mhd_assert ((NULL == response->writable_buffer) || \
+              (response->data == response->writable_buffer));
 
   daemon = connection->daemon;
   if ((! connection->in_access_handler) && (! connection->suspended) &&

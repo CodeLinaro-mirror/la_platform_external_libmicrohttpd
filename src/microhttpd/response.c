@@ -1021,8 +1021,9 @@ MHD_create_response_from_callback (uint64_t size,
                                        + block_size)))
     return NULL;
   response->fd = -1;
-  response->data = (void *) &response[1];
-  response->data_buffer_size = block_size;
+  response->writable_buffer = (char *) &response[1];
+  response->data = response->writable_buffer;
+  response->writable_buffer_size = block_size;
 #if defined(MHD_USE_POSIX_THREADS) || defined(MHD_USE_W32_THREADS)
   if (! MHD_mutex_init_ (&response->mutex))
   {
@@ -1605,11 +1606,6 @@ MHD_create_response_from_buffer_copy (size_t size,
                                                               mhd_copy);
   if (NULL == r)
     free (mhd_copy);
-  else
-  {
-    /* TODO: remove the next assignment, the buffer should not be modifiable */
-    r->data_buffer_size = size;
-  }
 
   return r;
 }
