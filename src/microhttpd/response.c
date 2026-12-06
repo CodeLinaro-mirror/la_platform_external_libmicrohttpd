@@ -1014,11 +1014,14 @@ MHD_create_response_from_callback (uint64_t size,
                                    MHD_ContentReaderFreeCallback crfc)
 {
   struct MHD_Response *response;
+  size_t alloc_size;
 
   if ((NULL == crc) || (0 == block_size))
     return NULL;
-  if (NULL == (response = MHD_calloc_ (1, sizeof (struct MHD_Response)
-                                       + block_size)))
+  alloc_size = sizeof (struct MHD_Response) + block_size;
+  if (alloc_size < block_size)
+    return NULL; /* The allocation size would overflow */
+  if (NULL == (response = MHD_calloc_ (1, alloc_size)))
     return NULL;
   response->fd = -1;
   response->writable_buffer = (char *) &response[1];
