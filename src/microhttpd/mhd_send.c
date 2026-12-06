@@ -1220,6 +1220,7 @@ MHD_send_sendfile_ (struct MHD_Connection *connection)
 
   left = connection->rp.response->total_size
          - connection->rp.rsp_write_position;
+  mhd_assert (0 < left);
 
   if ( (uint64_t) SSIZE_MAX < left)
     left = SSIZE_MAX;
@@ -1236,6 +1237,7 @@ MHD_send_sendfile_ (struct MHD_Connection *connection)
     send_size = (size_t) left;
     push_data = true; /* Final piece of data, need to push to the network. */
   }
+  mhd_assert (0 < send_size);
   pre_send_setopt (connection, false, push_data);
 
 #ifdef MHD_LINUX_SOLARIS_SENDFILE
@@ -1294,7 +1296,7 @@ MHD_send_sendfile_ (struct MHD_Connection *connection)
 #endif /* HAVE_SOLARIS_SENDFILE */
   }
 #ifdef EPOLL_SUPPORT
-  else if (send_size > (size_t) ret)
+  else if ((send_size > (size_t) ret) && (0 != ret))
     connection->epoll_state &=
       ~((enum MHD_EpollState) MHD_EPOLL_STATE_WRITE_READY);
 #endif /* EPOLL_SUPPORT */
@@ -1327,7 +1329,7 @@ MHD_send_sendfile_ (struct MHD_Connection *connection)
     connection->rp.resp_sender = MHD_resp_sender_std;
     return MHD_ERR_AGAIN_;
   }
-  mhd_assert (0 < sent_bytes);
+  mhd_assert (0 <= sent_bytes);
   mhd_assert (SSIZE_MAX >= sent_bytes);
   ret = (ssize_t) sent_bytes;
 #elif defined(HAVE_DARWIN_SENDFILE)
@@ -1368,6 +1370,12 @@ MHD_send_sendfile_ (struct MHD_Connection *connection)
   mhd_assert (send_size >= (size_t) len);
   ret = (ssize_t) len;
 #endif /* HAVE_FREEBSD_SENDFILE */
+
+  if (0 == ret)
+  { /* Premature end of file: let the file reader report the error */
+    connection->rp.resp_sender = MHD_resp_sender_std;
+    return MHD_ERR_AGAIN_;
+  }
 
   /* If there is a need to push the data from network buffers
    * call post_send_setopt(). */
