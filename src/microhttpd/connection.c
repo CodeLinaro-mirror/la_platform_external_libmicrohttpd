@@ -1553,15 +1553,20 @@ try_ready_normal_body (struct MHD_Connection *connection)
 #if defined(MHD_USE_POSIX_THREADS) || defined(MHD_USE_W32_THREADS)
     MHD_mutex_unlock_chk_ (&response->mutex);
 #endif
-    /* TODO: Check that total_size is MHD_SIZE_UNKNOWN before accepting EOF.
-       Otherwise report the premature end of the response as an error. */
-    if (MHD_CONTENT_READER_END_OF_STREAM == ret)
-      MHD_connection_close_ (connection,
-                             MHD_REQUEST_TERMINATED_COMPLETED_OK);
-    else
+    if (MHD_CONTENT_READER_END_OF_STREAM != ret)
       CONNECTION_CLOSE_ERROR (connection,
                               _ ("Closing connection (application reported " \
                                  "error generating data)."));
+    else if (MHD_SIZE_UNKNOWN != response->total_size)
+      /* The content size is known, but the callback reported the end of
+         the stream before all of the content was provided */
+      CONNECTION_CLOSE_ERROR (connection,
+                              _ ("Closing connection (application ended " \
+                                 "the response body before its declared " \
+                                 "size)."));
+    else
+      MHD_connection_close_ (connection,
+                             MHD_REQUEST_TERMINATED_COMPLETED_OK);
     return MHD_NO;
   }
   response->data_start = connection->rp.rsp_write_position;
@@ -1695,6 +1700,20 @@ try_ready_chunked_body (struct MHD_Connection *connection,
                          connection->rp.rsp_write_position,
                          &connection->write_buffer[max_chunk_hdr_len],
                          size_to_fill);
+    if ( (MHD_CONTENT_READER_END_OF_STREAM == ret) &&
+         (MHD_SIZE_UNKNOWN != response->total_size) )
+    {
+      /* The content size is known, but the callback reported the end of
+         the stream before all of the content was provided.
+         Do not send the last chunk to indicate incomplete/broken response
+         (RFC 9112, Section 8). */
+      MHD_mutex_unlock_chk_ (&response->mutex);
+      CONNECTION_CLOSE_ERROR (connection,
+                              _ ("Closing connection (application ended " \
+                                 "the response body before its declared " \
+                                 "size)."));
+      return MHD_NO;
+    }
   }
   if (MHD_CONTENT_READER_END_WITH_ERROR == ret)
   {
