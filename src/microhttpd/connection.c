@@ -1490,6 +1490,7 @@ static enum MHD_Result
 try_ready_normal_body (struct MHD_Connection *connection)
 {
   ssize_t ret;
+  size_t size_to_fill;
   struct MHD_Response *response;
 
   response = connection->rp.response;
@@ -1544,13 +1545,14 @@ try_ready_normal_body (struct MHD_Connection *connection)
   mhd_assert (NULL != response->writable_buffer);
   mhd_assert (0 != response->writable_buffer_size);
   mhd_assert (response->data == response->writable_buffer);
+  size_to_fill =
+    (size_t) MHD_MIN ((uint64_t) response->writable_buffer_size,
+                      response->total_size
+                      - connection->rp.rsp_write_position);
   ret = response->crc (response->crc_cls,
                        connection->rp.rsp_write_position,
                        response->writable_buffer,
-                       (size_t) MHD_MIN ((uint64_t) response->
-                                         writable_buffer_size,
-                                         response->total_size
-                                         - connection->rp.rsp_write_position));
+                       size_to_fill);
   if (0 > ret)
   {
     /* either error or http 1.0 transfer, close socket! */
@@ -1571,6 +1573,14 @@ try_ready_normal_body (struct MHD_Connection *connection)
     else
       MHD_connection_close_ (connection,
                              MHD_REQUEST_TERMINATED_COMPLETED_OK);
+    return MHD_NO;
+  }
+  if (size_to_fill < (size_t) ret)
+  {
+    MHD_mutex_unlock_chk_ (&response->mutex);
+    CONNECTION_CLOSE_ERROR (connection,
+                            _ ("Closing connection (application returned " \
+                               "more data than requested)."));
     return MHD_NO;
   }
   response->data_start = connection->rp.rsp_write_position;
