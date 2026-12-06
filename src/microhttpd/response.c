@@ -1264,6 +1264,8 @@ free_callback (void *cls)
  *
  * The response object can be extended with header information and then
  * be used any number of times.
+ * If the file has, or gets, less data than @a size after @a offset, the
+ * behaviour is undefined.
  *
  * If response object is used to answer HEAD request then the body
  * of the response is not used, while all headers (including automatic
@@ -1300,6 +1302,8 @@ MHD_create_response_from_fd_at_offset (size_t size,
  *
  * The response object can be extended with header information and then
  * be used any number of times.
+ * If the file has, or gets, less data than @a size after @a offset, the
+ * behaviour is undefined.
  *
  * If response object is used to answer HEAD request then the body
  * of the response is not used, while all headers (including automatic
@@ -1393,6 +1397,7 @@ MHD_create_response_from_pipe (int fd)
  *
  * The response object can be extended with header information and then
  * be used any number of times.
+ * If the file has, or gets, less data than @a size, the behaviour is undefined.
  *
  * If response object is used to answer HEAD request then the body
  * of the response is not used, while all headers (including automatic
@@ -1419,6 +1424,7 @@ MHD_create_response_from_fd (size_t size,
  *
  * The response object can be extended with header information and then
  * be used any number of times.
+ * If the file has, or gets, less data than @a size, the behaviour is undefined.
  *
  * If response object is used to answer HEAD request then the body
  * of the response is not used, while all headers (including automatic
