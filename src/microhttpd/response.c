@@ -1103,7 +1103,8 @@ MHD_set_response_options (struct MHD_Response *response,
  * @param pos offset in the file to access
  * @param buf where to write the data
  * @param max number of bytes to write at most
- * @return number of bytes written
+ * @return number of bytes written, #MHD_CONTENT_READER_END_OF_STREAM
+ *         or #MHD_CONTENT_READER_END_WITH_ERROR
  */
 static ssize_t
 file_reader (void *cls,
@@ -1191,7 +1192,8 @@ file_reader (void *cls,
  * @param pos offset in the pipe to access (ignored)
  * @param buf where to write the data
  * @param max number of bytes to write at most
- * @return number of bytes written
+ * @return number of bytes written, #MHD_CONTENT_READER_END_OF_STREAM
+ *         or #MHD_CONTENT_READER_END_WITH_ERROR
  */
 static ssize_t
 pipe_reader (void *cls,
