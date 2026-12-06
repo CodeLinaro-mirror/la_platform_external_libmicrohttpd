@@ -6,16 +6,16 @@
 #
 # DESCRIPTION
 #
-#   This macro checks whether the specific compiler flags are supported.
-#   The flags are checked one-by-one. The checking is stopped when the first
-#   supported flag found.
-#   The checks are performing by appending FLAGx-TO-TEST to the value of
-#   VARIABLE-TO-EXTEND (LDFLAGS if not specified), then prepending result to
-#   LDFLAGS (unless VARIABLE-TO-EXTEND is LDFLAGS), and then performing compile
-#   and link test. If test succeed without warnings, then the flag is added to
-#   VARIABLE-TO-EXTEND and next flags are not checked. If compile-link cycle
-#   cannot be performed without warning with all tested flags, no flag is
-#   added to the VARIABLE-TO-EXTEND.
+#   Test each candidate in order by compiling and linking a small program.
+#   Place the candidate after the flags in VARIABLE-TO-EXTEND, which defaults
+#   to LDFLAGS. When testing with a separate variable, put its flags and the
+#   candidate before LDFLAGS.
+#
+#   The flag is accepted if compilation and linking with it succeed without
+#   warnings.
+#   If checks with and without the flag both give warnings, the flag is accepted.
+#   Append the first accepted flag to VARIABLE-TO-EXTEND.
+#
 #   Run ACTION-IF-FOUND after adding the selected flag. If every candidate
 #   fails, run ACTION-IF-NOT-FOUND.
 #   In ACTION-IF-FOUND, the shell variable mhd_cc_found_flag holds the
@@ -26,9 +26,6 @@
 #     MHD_FIND_ADD_CC_LDFLAG_IFELSE([], [AC_MSG_WARN([Stripping is not supported])],
 #                                   [additional_LDFLAGS],
 #                                   [-Wl,--strip-all], [-Wl,--strip-debug])
-#
-#   Note: Unlike others MHD_CHECK_*CC_LDFLAG* macro, this macro uses another
-#   order of parameters.
 #
 #   Note: When generating configure, Autoconf expands the M4 macro
 #   mhd_cc_found_flag to a shell variable name unique to each search.

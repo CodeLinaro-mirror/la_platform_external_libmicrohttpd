@@ -11,21 +11,21 @@
 #
 #   By default, place FLAG-TO-TEST before LDFLAGS. If PREPEND-VARIABLE names
 #   another variable, place its flags first. If it names LDFLAGS itself,
-#   append FLAG-TO-TEST for this test. Warnings are handled as described
-#   for MHD_CHECK_CC_CFLAG.
+#   append FLAG-TO-TEST for this test.
+#
+#   The flag is accepted if compilation and linking with it succeed without
+#   warnings.
+#   If checks with and without the flag both give warnings, the flag is accepted.
 #
 #   Example usage:
 #
 #     MHD_CHECK_CC_LDFLAG([-pie], [additional_LDFLAGS],
 #                         [additional_LDFLAGS="${additional_LDFLAGS} -pie"])
 #
-#   To override the result for a flag, set its cache variable to yes or no.
-#   For example, this marks -pie as unsupported without running its test.
+#   A cache value of yes or no supplies the result without running the test.
+#   This example marks -pie as unsupported.
 #
 #     ./configure mhd_cv_cc_lfl_supp__pie=no
-#
-#   This simplify building from source on exotic platforms as patching
-#   of configure.ac is not required to change results of tests.
 #
 # LICENSE
 #

@@ -5,13 +5,17 @@
 #
 # DESCRIPTION
 #
-#   This macro checks whether the specific compiler flag is supported.
-#   The check is performing by appending FLAG-TO-TEST to the value of
-#   VARIABLE-TO-EXTEND (CFLAGS if not specified), then prepending result to
-#   CFLAGS (unless VARIABLE-TO-EXTEND is CFLAGS), and then performing compile
-#   and link test. If test succeed without warnings, then the flag is added to
-#   VARIABLE-TO-EXTEND. Otherwise, if compile and link without test flag cannot
-#   be done without any warning, the flag is considered to be unsuppoted.
+#   Test FLAG-TO-TEST by compiling and linking a small program. Place the
+#   flag after the flags in VARIABLE-TO-EXTEND, which defaults to CFLAGS.
+#   When testing with a separate variable, put its flags and the candidate
+#   before CFLAGS.
+#
+#   The flag is accepted if compilation and linking with it succeed without
+#   warnings.
+#   If checks with and without the flag both give warnings, the flag is accepted.
+#
+#   On success, append FLAG-TO-TEST to VARIABLE-TO-EXTEND and run
+#   ACTION-IF-SUPPORTED. If the flag is rejected, run ACTION-IF-NOT-SUPPORTED.
 #
 #   Example usage:
 #

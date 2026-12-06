@@ -13,28 +13,19 @@
 #   another variable, place its flags before FLAG-TO-TEST. If it names CFLAGS
 #   itself, append FLAG-TO-TEST to the existing CFLAGS for this test.
 #
-#   If the program builds without warnings, accept the flag. Otherwise,
-#   retry without it. If the program now builds without warnings, reject
-#   the flag.
-#
-#   If both builds give warnings or errors, the diagnostics may be unrelated
-#   to the flag. Retry with the flag, dropping the extra options used to
-#   diagnose unknown or ignored flags. Accept the flag if the program compiles
-#   and links. In this last test, warnings cause failure only if the caller
-#   already treats them as errors.
+#   The flag is accepted if compilation and linking with it succeed without
+#   warnings.
+#   If checks with and without the flag both give warnings, the flag is accepted.
 #
 #   Example usage:
 #
 #     MHD_CHECK_CC_CFLAG([-Wall], [additional_CFLAGS],
 #                        [additional_CFLAGS="${additional_CFLAGS} -Wall"])
 #
-#   To override the result for a flag, set its cache variable to yes or no.
-#   For example, this marks -Wall as unsupported without running its test.
+#   A cache value of yes or no supplies the result without running the test.
+#   This example marks -Wall as unsupported.
 #
 #     ./configure mhd_cv_cc_cfl_supp__Wall=no
-#
-#   This simplify building from source on exotic platforms as patching
-#   of configure.ac is not required to change results of tests.
 #
 # LICENSE
 #
