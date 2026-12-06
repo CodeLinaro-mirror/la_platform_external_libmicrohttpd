@@ -96,7 +96,11 @@ for random access can ignore @code{pos} completely.  Do note that the
 guarantee only holds as long as the response object is used for one
 request; if the same object is queued for several connections, the
 same content reader may be asked for the same data more than once, and
-sharing one mutable buffer between them would be wrong.
+sharing one mutable buffer between them would be wrong.  Such a
+response object must give identical content to all these connections:
+@emph{MHD} may cache the data provided by the callback and send it to
+the other connections.  Responses that are separate objects may have
+different content even if they use the same callback.
 
 The return value tells @emph{MHD} what happened:
 

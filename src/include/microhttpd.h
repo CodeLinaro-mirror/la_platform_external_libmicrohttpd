@@ -2866,11 +2866,25 @@ typedef enum MHD_Result
  * Thus, returning zero should only be used in conjunction
  * with MHD_suspend_connection() to avoid busy waiting.
  *
+ * A `struct MHD_Response` object may be used for more than one reply.  In this
+ * case libmicrohttpd may cache the data provided by the callback and send it
+ * in other replies that use the same response object.  Therefore, for all
+ * replies that use the same response object, the callback must provide
+ * identical data at the same positions and, for a response of unknown size,
+ * must return #MHD_CONTENT_READER_END_OF_STREAM at the same position.
+ * Otherwise, clients may receive broken or corrupted replies.  This
+ * requirement applies to each response object separately: different response
+ * objects may provide different content, even if they use the same callback.
+ * Returning #MHD_CONTENT_READER_END_WITH_ERROR aborts only the current reply;
+ * other replies that use the same response object are not affected.
+ *
  * @param cls extra argument to the callback
  * @param pos position in the datastream to access;
  *        note that if a `struct MHD_Response` object is re-used,
- *        it is possible for the same content reader to
- *        be queried multiple times for the same data;
+ *        the content reader may be queried multiple times for
+ *        the same position of this response object; the data
+ *        provided for the same position must be identical in all
+ *        such queries;
  *        however, if a `struct MHD_Response` is not re-used,
  *        libmicrohttpd guarantees that "pos" will be
  *        the sum of all non-negative return values
@@ -3998,6 +4012,9 @@ MHD_set_response_options (struct MHD_Response *response,
  * Create a response object.
  * The response object can be extended with header information and then be used
  * any number of times.
+ * If the response object is used for more than one reply, @a crc must provide
+ * the same content for all replies that use this response object,
+ * see #MHD_ContentReaderCallback.
  *
  * If response object is used to answer HEAD request then the body of the
  * response is not used, while all headers (including automatic headers) are

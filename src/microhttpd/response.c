@@ -986,6 +986,9 @@ MHD_check_response_header_token_ci (const struct MHD_Response *response,
  * Create a response object.
  * The response object can be extended with header information and then be used
  * any number of times.
+ * If the response object is used for more than one reply, @a crc must provide
+ * the same content for all replies that use this response object,
+ * see #MHD_ContentReaderCallback.
  *
  * If response object is used to answer HEAD request then the body of the
  * response is not used, while all headers (including automatic headers) are

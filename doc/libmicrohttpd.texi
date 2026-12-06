@@ -1488,17 +1488,31 @@ use, then clients will not be able to tell the difference between
 @code{MHD_CONTENT_READER_END_OF_STREAM}.
 This is not a limitation of MHD but rather of the HTTP protocol.
 
+An @code{MHD_Response} object may be used for more than one reply.  In
+this case MHD may cache the data provided by the callback and send it
+in other replies that use the same response object.  Therefore, for all
+replies that use the same response object, the callback must provide
+identical data at the same positions and, for a response of unknown
+size, must return @code{MHD_CONTENT_READER_END_OF_STREAM} at the same
+position.  Otherwise, clients may receive broken or corrupted replies.
+This requirement applies to each response object separately: different
+response objects may provide different content, even if they use the
+same callback.  Returning @code{MHD_CONTENT_READER_END_WITH_ERROR}
+aborts only the current reply; other replies that use the same response
+object are not affected.
+
 @table @var
 @item cls
 custom value selected at callback registration time;
 
 @item pos
 position in the datastream to access; note that if an
-@code{MHD_Response} object is re-used, it is possible for the same
-content reader to be queried multiple times for the same data; however,
-if an @code{MHD_Response} is not re-used, MHD guarantees that
-@var{pos} will be the sum of all non-negative return values obtained
-from the content reader so far.
+@code{MHD_Response} object is re-used, the content reader may be
+queried multiple times for the same position of this response object;
+the data provided for the same position must be identical in all such
+queries; however, if an @code{MHD_Response} is not re-used, MHD
+guarantees that @var{pos} will be the sum of all non-negative return
+values obtained from the content reader so far.
 @end table
 
 Return @code{-1} on error (MHD will no longer try to read content and
@@ -1988,6 +2002,9 @@ the @code{MHD_Response} object is released.
 @deftypefun {struct MHD_Response *} MHD_create_response_from_callback (uint64_t size, size_t block_size, MHD_ContentReaderCallback crc, void *crc_cls, MHD_ContentReaderFreeCallback crfc)
 Create a response object.  The response object can be extended with
 header information and then it can be used any number of times.
+If the response object is used for more than one reply, @var{crc} must
+provide the same content for all replies that use this response object,
+see @code{MHD_ContentReaderCallback}.
 
 @table @var
 @item size
