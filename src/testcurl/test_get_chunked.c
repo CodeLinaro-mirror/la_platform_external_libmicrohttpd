@@ -215,7 +215,8 @@ ahc_echo (void *cls,
       _exit (99);
 
     response = MHD_create_response_from_callback (resp_sized ?
-                                                  RESP_SIZE : MHD_SIZE_UNKNOWN,
+                                                  (resp_empty ? 0 : RESP_SIZE) :
+                                                  MHD_SIZE_UNKNOWN,
                                                   1024,
                                                   &crc,
                                                   responseptr,
