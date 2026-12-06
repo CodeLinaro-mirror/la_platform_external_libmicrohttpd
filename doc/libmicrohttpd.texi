@@ -1466,7 +1466,7 @@ Thus, returning zero should only be used in conjunction
 with @code{MHD_suspend_connection()} to avoid busy waiting.
 
 While usually the callback simply returns the number of bytes written
-into @var{buf}, there are two special return value:
+into @var{buf}, there are two special return values:
 
 @code{MHD_CONTENT_READER_END_OF_STREAM} (-1) should be returned
 for the regular end of transmission (with chunked encoding, MHD will then
@@ -1512,11 +1512,14 @@ queried multiple times for the same position of this response object;
 the data provided for the same position must be identical in all such
 queries; however, if an @code{MHD_Response} is not re-used, MHD
 guarantees that @var{pos} will be the sum of all non-negative return
-values obtained from the content reader so far.
-@end table
+values obtained from the content reader so far;
 
-Return @code{-1} on error (MHD will no longer try to read content and
-instead close the connection with the client).
+@item buf
+where to copy the data;
+
+@item max
+maximum number of bytes to copy to @var{buf} (size of @var{buf}).
+@end table
 @end deftypefn
 
 
