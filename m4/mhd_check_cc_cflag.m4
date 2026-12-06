@@ -64,7 +64,7 @@ AC_DEFUN([_MHD_CHECK_CC_XFLAG],[dnl
   m4_bmatch([$2], [\$], [m4_fatal([$0: Second macro argument must not contain '$'])])dnl
   AC_REQUIRE([MHD_FIND_CC_XFLAG_WARNPARAMS])dnl sets 'mhd_xFLAGS_params_warn' variable
   m4_bmatch(_mhd_norm_expd([$5]), [^\(CFLAGS\|LDFLAGS\)$],[],dnl
-   [m4_fatal([$0: Fifth macro argument must be either 'CFLAGS' or 'LDFLAGS; ']_mhd_norm_expd([$5])[' is not supported])])dnl
+   [m4_fatal([$0: Fifth macro argument must be either 'CFLAGS' or 'LDFLAGS'; ']_mhd_norm_expd([$5])[' is not supported])])dnl
   _MHD_CHECK_CC_XFLAG_BODY([$1],[$2],[$3],[$4],[mhd_xFLAGS_params_warn],[$5])dnl
 ])
 
@@ -87,7 +87,7 @@ AC_DEFUN([_MHD_CHECK_CC_XFLAG_BODY],[dnl
   m4_ifblank([$5], [m4_fatal([$0: Fifth macro argument must not be empty])])dnl
   m4_bmatch([$5], [\$], [m4_fatal([$0: Fifth macro argument must not contain '$'])])dnl
   m4_bmatch(_mhd_norm_expd([$6]), [^\(CFLAGS\|LDFLAGS\)$],[],dnl
-   [m4_fatal([$0: Sixth macro argument must be either 'CFLAGS' or 'LDFLAGS; ']_mhd_norm_expd([$6])[' is not supported])])dnl
+   [m4_fatal([$0: Sixth macro argument must be either 'CFLAGS' or 'LDFLAGS'; ']_mhd_norm_expd([$6])[' is not supported])])dnl
   m4_pushdef([XFLAGS],_mhd_norm_expd([$6]))dnl
   dnl Keep uppercase letters to avoid clashes for parameters like -fPIE and -fpie
   AS_VAR_PUSHDEF([cv_Var],[mhd_cv_cc_]m4_tolower(m4_substr(_mhd_norm_expd([$6]),0,1))[fl_supp_]m4_bpatsubst(_mhd_norm_expd([$1]),[[^a-zA-Z0-9]],[_]))dnl
@@ -239,7 +239,7 @@ int main(void)
             ]])],
             [:],
             [ [#] Compile and link fails (or warns) with default flags
-              AC_MSG_WARN([Compiler warns (of fails) with default flags!])
+              AC_MSG_WARN([Compiler warns (or fails) with default flags!])
               AC_MSG_WARN([Check whether compiler and compiler flags are correct.])
             ]
           )
