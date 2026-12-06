@@ -36,7 +36,7 @@
 #   and this notice are preserved. This file is offered as-is, without any
 #   warranty.
 
-#serial 3
+#serial 4
 
 AC_DEFUN([MHD_CHECK_CC_CFLAG],[dnl
 _MHD_CHECK_CC_XFLAG([$1],[$2],[$3],[$4],[[CFLAGS]])dnl
@@ -167,24 +167,24 @@ AC_DEFUN([MHD_FIND_CC_XFLAG_WARNPARAMS],[dnl
   _MHD_CHECK_CC_XFLAG_BODY([-Wunused-command-line-argument],[],
     [
       MHD_APPEND_FLAG_TO_VAR([mhd_xFLAGS_params_warn],[-Wunused-command-line-argument])
-    ],[],[mhd_cv_cc_flag_Wwarn],[[CFLAGS]]
+    ],[],[mhd_xFLAGS_WARN_UNKN_OPTION],[[CFLAGS]]
   )
   _MHD_CHECK_CC_XFLAG_BODY([-Wignored-optimization-argument],[],
     [
       MHD_APPEND_FLAG_TO_VAR([mhd_xFLAGS_params_warn],[-Wignored-optimization-argument])
-    ],[],[mhd_cv_cc_flag_Wwarn],[[CFLAGS]]
+    ],[],[mhd_xFLAGS_WARN_UNKN_OPTION],[[CFLAGS]]
   )
   _MHD_CHECK_CC_XFLAG_BODY([-Winvalid-command-line-argument],[],
     [
       MHD_APPEND_FLAG_TO_VAR([mhd_xFLAGS_params_warn],[-Winvalid-command-line-argument])
-    ],[],[mhd_cv_cc_flag_Wwarn],[[CFLAGS]]
+    ],[],[mhd_xFLAGS_WARN_UNKN_OPTION],[[CFLAGS]]
   )
   _MHD_CHECK_CC_XFLAG_BODY([-Wunknown-argument],[],
     [
       MHD_APPEND_FLAG_TO_VAR([mhd_xFLAGS_params_warn],[-Wunknown-argument])
-    ],[],[mhd_cv_cc_flag_Wwarn],[[CFLAGS]]
+    ],[],[mhd_xFLAGS_WARN_UNKN_OPTION],[[CFLAGS]]
   )
-  MHD_PREPEND_FLAG_TO_VAR([mhd_xFLAGS_params_warn],[$mhd_cv_cc_flag_Wwarn])
+  MHD_PREPEND_FLAG_TO_VAR([mhd_xFLAGS_params_warn],[$mhd_xFLAGS_WARN_UNKN_OPTION])
 ])
 
 
@@ -197,6 +197,7 @@ AC_DEFUN([MHD_FIND_CC_CFLAG_WWARN],[dnl
   AC_PREREQ([2.64])dnl for AS_VAR_IF, m4_ifnblank
   AC_REQUIRE([AC_PROG_CC])dnl
   AC_LANG_ASSERT([C])dnl
+  AS_UNSET([mhd_xFLAGS_WARN_UNKN_OPTION])
   AC_MSG_CHECKING([for $[]CC flag to warn on unknown -W parameters])
   AC_CACHE_VAL([mhd_cv_cc_flag_Wwarn],
     [
@@ -204,7 +205,7 @@ AC_DEFUN([MHD_FIND_CC_CFLAG_WWARN],[dnl
       ac_c_werror_flag=yes
       mhd_find_cc_Wwarn_save_CFLAGS="$CFLAGS"
       AS_UNSET([mhd_cv_cc_flag_Wwarn])
-      for mhd_cv_cc_flag_Wwarn in '' '-Wunknown-warning-option' '-Werror=unknown-warning-option' ; do
+      for mhd_cv_cc_flag_Wwarn in '' '-Wunknown-warning-option' '-Werror=unknown-warning-option' 'unknown' ; do
         AS_VAR_IF([mhd_cv_cc_flag_Wwarn], ["unknown"], [break])
         [#] Reuse the same source for all the checks here
         AC_LANG_CONFTEST([AC_LANG_SOURCE([[
@@ -254,6 +255,7 @@ int main(void)
     [AC_MSG_RESULT([none needed])],
     [AC_MSG_RESULT([$mhd_cv_cc_flag_Wwarn])])
   AS_VAR_IF([mhd_cv_cc_flag_Wwarn], ["unknown"],
-    [AC_MSG_WARN([Unable to find compiler flags to warn on unsupported -W options. Final compiler options may be suboptimal.])])
-
+    [AC_MSG_WARN([Unable to find compiler flags to warn on unsupported -W options. Final compiler options may be suboptimal.])],
+    [mhd_xFLAGS_WARN_UNKN_OPTION="${mhd_cv_cc_flag_Wwarn}"]
+  )
 ])
