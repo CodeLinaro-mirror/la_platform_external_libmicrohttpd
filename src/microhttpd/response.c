@@ -1159,7 +1159,13 @@ file_reader (void *cls,
   if (0 == n)
     return MHD_CONTENT_READER_END_OF_STREAM;
   if (n < 0)
+  {
+#ifdef EINTR
+    if (EINTR == errno)
+      return 0; /* No data read, retry in the next processing round */
+#endif /* EINTR */
     return MHD_CONTENT_READER_END_WITH_ERROR;
+  }
   return n;
 #else /* _WIN32 && !__CYGWIN__ */
   if (INVALID_HANDLE_VALUE == fh)
@@ -1223,7 +1229,13 @@ pipe_reader (void *cls,
   if (0 == n)
     return MHD_CONTENT_READER_END_OF_STREAM;
   if (n < 0)
+  {
+#if ! defined(_WIN32) && defined(EINTR)
+    if (EINTR == errno)
+      return 0; /* No data read, retry in the next processing round */
+#endif /* ! _WIN32 && EINTR */
     return MHD_CONTENT_READER_END_WITH_ERROR;
+  }
   return n;
 }
 
