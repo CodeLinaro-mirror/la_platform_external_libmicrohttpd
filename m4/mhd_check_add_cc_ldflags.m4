@@ -4,20 +4,21 @@
 #
 # DESCRIPTION
 #
-#   This macro checks whether the specific compiler flags are supported.
-#   The FLAGS-TO-TEST parameter is whitespace-separated flagto to test.
-#   The flags are tested one-by-one, all supported flags are added to the
-#   VARIABLE-TO-EXTEND.
-#   Every flag check is performing by appending one flag to the value of
-#   VARIABLE-TO-EXTEND (LDFLAGS if not specified), then prepending result to
-#   LDFLAGS (unless VARIABLE-TO-EXTEND is LDFLAGS), and then performing compile
-#   and link test. If test succeed without warnings, then the flag is added to
-#   VARIABLE-TO-EXTEND. Otherwise, if compile and link without test flag cannot
-#   be done without any warning, the flag is considered to be unsuppoted.
+#   Test each flag from the whitespace-separated FLAGS-TO-TEST separately,
+#   in order, by compiling and linking a small program. Place the flag after
+#   the flags in VARIABLE-TO-EXTEND, which defaults to LDFLAGS.
+#   When testing with a separate variable, put its flags and the candidate
+#   before LDFLAGS.
+#
+#   A flag is accepted if compilation and linking with it succeed without
+#   warnings.
+#   If checks with and without the flag both give warnings, the flag is accepted.
+#
+#   Append every accepted flag to VARIABLE-TO-EXTEND.
 #
 #   Example usage:
 #
-#     MHD_CHECK_ADD_CC_LDFLAGS([-W,--strip-all -Wl,--fatal-warnings],
+#     MHD_CHECK_ADD_CC_LDFLAGS([-Wl,--strip-all -Wl,--fatal-warnings],
 #                              [additional_LDFLAGS])
 #
 #
