@@ -38,7 +38,7 @@
  *         program name, non-zero if @a maker is found in program
  *         name.
  */
-static int
+static inline int
 has_in_name (const char *prog_name, const char *marker)
 {
   size_t name_pos;

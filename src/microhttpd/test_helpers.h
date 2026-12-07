@@ -38,7 +38,7 @@
  *         program name, non-zero if @a maker is found in program
  *         name.
  */
-static int
+static inline int
 has_in_name (const char *prog_name, const char *marker)
 {
   size_t name_pos;
@@ -75,7 +75,7 @@ has_in_name (const char *prog_name, const char *marker)
  *         @a argc is less then 2 or @a param is not found in @a argv,
  *         non-zero if one of strings in @a argv is equal to @a param.
  */
-static int
+static inline int
 has_param (int argc, char *const argv[], const char *param)
 {
   int i;

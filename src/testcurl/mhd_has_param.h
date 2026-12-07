@@ -36,7 +36,7 @@
  *         @a argc is less then 2 or @a param is not found in @a argv,
  *         non-zero if one of strings in @a argv is equal to @a param.
  */
-static int
+static inline int
 has_param (int argc, char *const argv[], const char *param)
 {
   int i;
