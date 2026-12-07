@@ -1500,6 +1500,21 @@ connection_init_resp_iov (struct MHD_Connection *c)
 
 
 /**
+ * Unlock the response mutex if the response is of the kind that is locked
+ * when the reply body is prepared: the mutex is locked only for responses
+ * with the content reader callback.
+ *
+ * @param response the response to unlock
+ */
+static void
+unlock_response_if_lockable (struct MHD_Response *response)
+{
+  if (NULL != response->crc)
+    MHD_mutex_unlock_chk_ (&response->mutex);
+}
+
+
+/**
  * Prepare the response buffer of this connection for
  * sending.  Assumes that the response mutex is
  * already held.  If the transmission is complete,
@@ -1531,7 +1546,7 @@ try_ready_normal_body (struct MHD_Connection *connection)
       return MHD_YES;
     if (! connection_init_resp_iov (connection))
     {
-      MHD_mutex_unlock_chk_ (&response->mutex);
+      /* The response mutex is not locked for responses without a callback */
       /* not enough memory */
       CONNECTION_CLOSE_ERROR (connection,
                               _ ("Closing connection (out of memory)."));
@@ -1571,9 +1586,7 @@ try_ready_normal_body (struct MHD_Connection *connection)
   if (0 > ret)
   {
     /* either error or http 1.0 transfer, close socket! */
-#if defined(MHD_USE_POSIX_THREADS) || defined(MHD_USE_W32_THREADS)
-    MHD_mutex_unlock_chk_ (&response->mutex);
-#endif
+    unlock_response_if_lockable (response);
     if (MHD_CONTENT_READER_END_OF_STREAM != ret)
       CONNECTION_CLOSE_ERROR (connection,
                               _ ("Closing connection (application reported " \
@@ -1592,7 +1605,7 @@ try_ready_normal_body (struct MHD_Connection *connection)
   }
   if (size_to_fill < (size_t) ret)
   {
-    MHD_mutex_unlock_chk_ (&response->mutex);
+    unlock_response_if_lockable (response);
     CONNECTION_CLOSE_ERROR (connection,
                             _ ("Closing connection (application returned " \
                                "more data than requested)."));
@@ -1603,9 +1616,7 @@ try_ready_normal_body (struct MHD_Connection *connection)
   if (0 == ret)
   {
     connection->state = MHD_CONNECTION_NORMAL_BODY_UNREADY;
-#if defined(MHD_USE_POSIX_THREADS) || defined(MHD_USE_W32_THREADS)
-    MHD_mutex_unlock_chk_ (&response->mutex);
-#endif
+    unlock_response_if_lockable (response);
     return MHD_NO;
   }
   return MHD_YES;
@@ -1666,9 +1677,7 @@ try_ready_chunked_body (struct MHD_Connection *connection,
     size = connection->write_buffer_size + MHD_pool_get_free (connection->pool);
     if (128 > size)
     {
-#if defined(MHD_USE_POSIX_THREADS) || defined(MHD_USE_W32_THREADS)
-      MHD_mutex_unlock_chk_ (&response->mutex);
-#endif
+      unlock_response_if_lockable (response);
       /* not enough memory */
       CONNECTION_CLOSE_ERROR (connection,
                               _ ("Closing connection (out of memory)."));
@@ -1754,9 +1763,7 @@ try_ready_chunked_body (struct MHD_Connection *connection,
   {
     if (NULL == response->crc)
     { /* There is no way to reach this code */
-#if defined(MHD_USE_THREADS)
-      MHD_mutex_unlock_chk_ (&response->mutex);
-#endif
+      mhd_assert (0 && "This code must be unreachable");
       CONNECTION_CLOSE_ERROR (connection,
                               _ ("No callback for the chunked data."));
       return MHD_NO;
@@ -1772,7 +1779,7 @@ try_ready_chunked_body (struct MHD_Connection *connection,
          the stream before all of the content was provided.
          Do not send the last chunk to indicate incomplete/broken response
          (RFC 9112, Section 8). */
-      MHD_mutex_unlock_chk_ (&response->mutex);
+      unlock_response_if_lockable (response);
       CONNECTION_CLOSE_ERROR (connection,
                               _ ("Closing connection (application ended " \
                                  "the response body before its declared " \
@@ -1783,9 +1790,7 @@ try_ready_chunked_body (struct MHD_Connection *connection,
   if (MHD_CONTENT_READER_END_WITH_ERROR == ret)
   {
     /* error, close socket! */
-#if defined(MHD_USE_POSIX_THREADS) || defined(MHD_USE_W32_THREADS)
-    MHD_mutex_unlock_chk_ (&response->mutex);
-#endif
+    unlock_response_if_lockable (response);
     CONNECTION_CLOSE_ERROR (connection,
                             _ ("Closing connection (application error " \
                                "generating response)."));
@@ -1799,16 +1804,12 @@ try_ready_chunked_body (struct MHD_Connection *connection,
   if (0 == ret)
   {
     connection->state = MHD_CONNECTION_CHUNKED_BODY_UNREADY;
-#if defined(MHD_USE_POSIX_THREADS) || defined(MHD_USE_W32_THREADS)
-    MHD_mutex_unlock_chk_ (&response->mutex);
-#endif
+    unlock_response_if_lockable (response);
     return MHD_NO;
   }
   if (size_to_fill < (size_t) ret)
   {
-#if defined(MHD_USE_THREADS)
-    MHD_mutex_unlock_chk_ (&response->mutex);
-#endif
+    unlock_response_if_lockable (response);
     CONNECTION_CLOSE_ERROR (connection,
                             _ ("Closing connection (application returned " \
                                "more data than requested)."));
@@ -1825,9 +1826,7 @@ try_ready_chunked_body (struct MHD_Connection *connection,
   {
     MHD_CHECK_LOG_ (connection->daemon,
                     "(chunk_hdr_len + 2) <= max_chunk_hdr_len");
-#if defined(MHD_USE_THREADS)
-    MHD_mutex_unlock_chk_ (&response->mutex);
-#endif /* MHD_USE_THREADS */
+    unlock_response_if_lockable (response);
     connection_close_error (connection,
                             NULL);
     return MHD_NO;
