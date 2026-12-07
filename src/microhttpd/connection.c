@@ -1641,9 +1641,22 @@ try_ready_chunked_body (struct MHD_Connection *connection,
   size_t size_to_fill;
 
   response = connection->rp.response;
-  mhd_assert (NULL != response->crc || NULL != response->data);
+  mhd_assert ((NULL != response->crc) || (NULL != response->data) || \
+              (NULL != response->data_iov));
 
   mhd_assert (0 == connection->write_buffer_append_offset);
+
+  /* The tracking copy may shrink the write buffer, set it up before
+     the buffer size is used */
+  if ( (NULL != response->data_iov) &&
+       (NULL == connection->rp.resp_iov.iov) &&
+       (! connection_init_resp_iov (connection)) )
+  {
+    /* The response mutex is not locked for responses without a callback */
+    CONNECTION_CLOSE_ERROR (connection,
+                            _ ("Closing connection (out of memory)."));
+    return MHD_NO;
+  }
 
   /* The buffer must be reasonably large enough */
   if (128 > connection->write_buffer_size)
@@ -1713,6 +1726,29 @@ try_ready_chunked_body (struct MHD_Connection *connection,
     memcpy (&connection->write_buffer[max_chunk_hdr_len],
             &response->data[data_write_offset],
             (size_t) ret);
+  }
+  else if (NULL != response->data_iov)
+  {
+    struct MHD_iovec_track_ *const r_iov = &connection->rp.resp_iov;
+    size_t filled;
+    size_t i;
+
+    mhd_assert (NULL != r_iov->iov);
+    filled = 0;
+    for (i = r_iov->sent; (r_iov->cnt > i) && (size_to_fill > filled); ++i)
+    {
+      size_t copy_size = (size_t) r_iov->iov[i].iov_len;
+
+      if (size_to_fill - filled < copy_size)
+        copy_size = size_to_fill - filled;
+      memcpy (&connection->write_buffer[max_chunk_hdr_len + filled],
+              r_iov->iov[i].iov_base,
+              copy_size);
+      filled += copy_size;
+    }
+    mhd_assert (0 != filled);
+    MHD_iovec_track_advance_ (r_iov, filled);
+    ret = (ssize_t) filled;
   }
   else
   {

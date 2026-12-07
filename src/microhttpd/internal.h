@@ -447,7 +447,8 @@ struct MHD_iovec_track_
 {
   /**
    * The copy of array of iovec elements.
-   * The copy of elements are updated during sending.
+   * The elements of the copy are updated when the data is processed: sent
+   * directly or, for chunked replies, copied to the write buffer.
    * The number of elements is not changed during lifetime.
    */
   MHD_iovec_ *iov;
@@ -459,9 +460,9 @@ struct MHD_iovec_track_
   size_t cnt;
 
   /**
-   * The number of sent elements.
+   * The number of processed (sent or copied) elements.
    * At the same time, it is the index of the next (or current) element
-   * to send.
+   * to process.
    */
   size_t sent;
 };
@@ -1310,7 +1311,7 @@ struct MHD_Reply
   /**
    * The copy of iov response.
    * Valid if iovec response is used.
-   * Updated during send.
+   * Updated when the data is processed (sent or copied).
    * Members are allocated in the pool.
    */
   struct MHD_iovec_track_ resp_iov;
