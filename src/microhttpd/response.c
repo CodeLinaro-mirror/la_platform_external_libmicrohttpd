@@ -64,12 +64,13 @@
  * file-backed responses.
  */
 #ifndef MHD_FILE_READ_BLOCK_SIZE
-#ifdef _WIN32
+#ifndef _WIN32
+#define MHD_FILE_READ_BLOCK_SIZE \
+  ((12 > (sizeof(size_t) + sizeof(void *))) ? 4096 : 16384)
+#else  /* _WIN32 */
 #define MHD_FILE_READ_BLOCK_SIZE 16384 /* 16k */
-#else /* _WIN32 */
-#define MHD_FILE_READ_BLOCK_SIZE 4096 /* 4k */
 #endif /* _WIN32 */
-#endif /* !MHD_FD_BLOCK_SIZE */
+#endif /* !MHD_FILE_READ_BLOCK_SIZE */
 
 /**
  * Insert a new header at the first position of the response
