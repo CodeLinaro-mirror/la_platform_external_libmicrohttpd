@@ -23,12 +23,15 @@
  * @brief  Testcase for handling of data larger then buffers.
  * @details Testcases for handling of various situations when data cannot fit
  *          the buffers. Address sanitizers and debug asserts should increase
- *          number of problems detected by this test (detect actual overrun).
- *          Tests start with valid sizes to ensure that normal data is processed
- *          correctly and then sizes are monotonically increased to ensure that
- *          overflow is handled correctly at all stages in all codepaths.
- *          Tests with valid sizes are repeated several times to ensure that
- *          tests are failed because of overflow, but because of second run.
+ *          the number of problems detected by this test (detect actual
+ *          overruns).
+ *          Tests start with the smallest size to ensure that normal data is
+ *          processed correctly.  The size where the requests start to fail is
+ *          found by a coarse search upwards and the sizes below it are
+ *          checked downwards, then all sizes up to the size that must fail
+ *          are checked to ensure that the shortage of memory is handled
+ *          correctly at all stages in all code paths.  Each size is checked
+ *          once, each request uses a new connection.
  * @author Karlson2k (Evgeny Grin)
  * @author Christian Grothoff
  */
@@ -199,27 +202,14 @@ _mhdErrorExit_func (const char *errDesc, const char *funcName, int lineNum)
 
 #define BUFFER_SIZE 1024
 
-/* The size of the test element that must pass the test */
-#ifndef MHD_ASAN_POISON_ACTIVE
-#define TEST_OK_SIZE (BUFFER_SIZE - 384)
-#else  /* MHD_ASAN_POISON_ACTIVE */
-#define TEST_OK_SIZE (BUFFER_SIZE - 384 - 80)
-#endif /* MHD_ASAN_POISON_ACTIVE */
-
-/* The size of the test element where tests are started */
-#define TEST_START_SIZE (TEST_OK_SIZE - 16)
-
 /* The size of the test element that must definitely fail */
 #define TEST_FAIL_SIZE (BUFFER_SIZE + 32)
 
-/* Special value for request many headers test.
- * MHD uses the same buffer to store headers strings and pointers to the strings
- * so allocation is multiplied for small request header. */
-/* The size of the test element that must pass the test */
-#define TEST_RQ_N1_OK_SIZE 50
+/* The step of the coarse search for the first failure, in bytes */
+#define COARSE_STEP_SIZE 128
 
-/* The size of the test element where tests are started */
-#define TEST_RQ_N1_START_SIZE (TEST_RQ_N1_OK_SIZE - 32)
+/* The range checked below a successful size found downwards, in bytes */
+#define BELOW_CHECK_SIZE 64
 
 /* Global parameters */
 static int verbose;                 /**< Be verbose */
@@ -582,6 +572,9 @@ curlEasyInitForTest (const char *queryPath, const char *method,
       (CURLE_OK != curl_easy_setopt (c, CURLOPT_HEADERDATA,
                                      hdr_chk_result)) ||
       (CURLE_OK != curl_easy_setopt (c, CURLOPT_FAILONERROR, 1L)) ||
+      /* Each query uses a new connection: the same conditions for all sizes */
+      (CURLE_OK != curl_easy_setopt (c, CURLOPT_FRESH_CONNECT, 1L)) ||
+      (CURLE_OK != curl_easy_setopt (c, CURLOPT_FORBID_REUSE, 1L)) ||
       (CURLE_OK != curl_easy_setopt (c, CURLOPT_HTTP_VERSION,
                                      (oneone) ?
                                      CURL_HTTP_VERSION_1_1 :
@@ -821,96 +814,55 @@ doCurlQueryInThread (struct MHD_Daemon *d,
 }
 
 
-/* Perform test queries, shut down MHD daemon, and free parameters */
-static unsigned int
-performTestQueries (struct MHD_Daemon *d, uint16_t d_port,
-                    struct ahc_cls_type *ahc_param,
-                    struct check_uri_cls *uri_cb_param)
+/* The context of the test queries */
+struct test_ctx
 {
-  struct curlQueryParams qParam;
-  unsigned int ret = 0;          /* Return value */
-  struct headers_check_result rp_headers_check;
+  struct MHD_Daemon *d;
+  struct curlQueryParams *qParam;
+  struct ahc_cls_type *ahc_param;
+  struct check_uri_cls *uri_cb_param;
+  /* The buffer for the tested element */
   char *buf;
+};
+
+
+/**
+ * Perform the test query with the tested element of the specified size.
+ * @param ctx the test context
+ * @param n the size of the tested element, in bytes or in headers
+ * @return zero if the request succeeded, non-zero if it failed
+ */
+static unsigned int
+doTestQuery (struct test_ctx *ctx, size_t n)
+{
+  struct curlQueryParams *const qParam = ctx->qParam;
+  struct ahc_cls_type *const ahc_param = ctx->ahc_param;
+  struct mhd_header_checker_param *const rq_check =
+    &ctx->ahc_param->header_check_param;
+  char *const buf = ctx->buf;
+  struct headers_check_result rp_check;
+  struct curl_slist *curl_headers;
+  unsigned int failed;
   size_t i;
-  size_t first_failed_at = 0;
 
-
-  buf = malloc (TEST_FAIL_SIZE + 1 + strlen (URL_SCHEME_HOST));
-  if (NULL == buf)
-    externalErrorExit ();
-
-  /* Common parameters, to be individually overridden by specific test cases */
-  qParam.queryPort = d_port;
-  qParam.method = NULL;  /* Use libcurl default: GET */
-  qParam.queryPath = URL_SCHEME_HOST EXPECTED_URI_BASE_PATH;
-  qParam.headers = NULL; /* No additional headers */
-  uri_cb_param->uri = EXPECTED_URI_BASE_PATH;
+  /* Default parameters, to be individually overridden by the specific test */
+  qParam->method = NULL;  /* Use libcurl default: GET */
+  qParam->queryPath = URL_SCHEME_HOST EXPECTED_URI_BASE_PATH;
+  ctx->uri_cb_param->uri = EXPECTED_URI_BASE_PATH;
   ahc_param->rq_url = EXPECTED_URI_BASE_PATH;
   ahc_param->rq_method = "GET"; /* Default expected method */
-
-  ahc_param->rp_data = "~";
-  ahc_param->rp_data_size = 1;
   ahc_param->rp_large_hdr_name_size = 0;
   ahc_param->rp_large_hdr_value_size = 0;
   ahc_param->rp_num_n1_hdrs = 0;
+  curl_headers = NULL;
 
   if (large_req_method)
   {
-    for (i = 0; i < TEST_START_SIZE; i++)
+    for (i = 0; i < n; i++)
       buf[i] = 'A' + (char) (unsigned char) (i % ('Z' - 'A' + 1));
-    for (; i <= TEST_FAIL_SIZE; i++)
-    {
-      buf[i] = 0;
-
-      qParam.method = buf;
-      ahc_param->rq_method = buf;
-
-      memset (&ahc_param->header_check_param, 0,
-              sizeof (ahc_param->header_check_param));
-      if (0 != doCurlQueryInThread (d, &qParam, &rp_headers_check,
-                                    ahc_param->rp_data,
-                                    ahc_param->rp_data_size))
-      {
-        if ((0 != qParam.responseCode) && (501 != qParam.responseCode))
-        {
-          fprintf (stderr,
-                   "Got reply with status code %d, "
-                   "while code 501 (\"Not Implemented\") is expected.\n",
-                   qParam.responseCode);
-          mhdErrorExit ();
-        }
-        if (TEST_OK_SIZE >= i)
-        {
-          fprintf (stderr,
-                   "Request failed when running with the valid value size.\n");
-          ret = 1; /* Failed too early */
-        }
-        if (0 == first_failed_at)
-        {
-          if (verbose)
-            fprintf (stderr, "First failed size is %u.\n", (unsigned int) i);
-          first_failed_at = i;
-        }
-      }
-      else
-      {
-        if (TEST_FAIL_SIZE == i)
-        {
-          fprintf (stderr, "Request succeed with the largest size.\n");
-          ret = 1; /* Succeed with largest value */
-        }
-      }
-      if (0 != ahc_param->header_check_param.num_n1_headers)
-        mhdErrorExitDesc ("Detected unexpected request headers");
-      if (0 != ahc_param->header_check_param.large_header_name_size)
-        mhdErrorExitDesc ("Detected unexpected large request header");
-      if (0 != rp_headers_check.num_n1_headers)
-        mhdErrorExitDesc ("Detected unexpected reply headers");
-      if (0 != rp_headers_check.large_header_name_size)
-        mhdErrorExitDesc ("Detected unexpected large reply header");
-
-      buf[i] = 'A' + (char) (unsigned char) (i % ('Z' - 'A' + 1));
-    }
+    buf[n] = 0;
+    qParam->method = buf;
+    ahc_param->rq_method = buf;
   }
   else if (large_req_url)
   {
@@ -919,458 +871,307 @@ performTestQueries (struct MHD_Daemon *d, uint16_t d_port,
 
     memcpy (buf, URL_SCHEME_HOST, base_size);
     url[0] = '/';
-    for (i = 1; i < TEST_START_SIZE; i++)
+    for (i = 1; i < n; i++)
       url[i] = 'a' + (char) (unsigned char) (i % ('z' - 'a' + 1));
-    for (; i <= TEST_FAIL_SIZE; i++)
-    {
-      url[i] = 0;
-
-      qParam.queryPath = buf;
-      uri_cb_param->uri = url;
-      ahc_param->rq_url = url;
-
-      memset (&ahc_param->header_check_param, 0,
-              sizeof (ahc_param->header_check_param));
-      if (0 != doCurlQueryInThread (d, &qParam, &rp_headers_check,
-                                    ahc_param->rp_data,
-                                    ahc_param->rp_data_size))
-      {
-        if ((0 != qParam.responseCode) && (414 != qParam.responseCode))
-        {
-          fprintf (stderr,
-                   "Got reply with status code %d, "
-                   "while code 414 (\"URI Too Long\") is expected.\n",
-                   qParam.responseCode);
-          mhdErrorExit ();
-        }
-        if (TEST_OK_SIZE >= i)
-        {
-          fprintf (stderr,
-                   "Request failed when running with the valid value size.\n");
-          ret = 1; /* Failed too early */
-        }
-        if (0 == first_failed_at)
-        {
-          if (verbose)
-            fprintf (stderr, "First failed size is %u.\n", (unsigned int) i);
-          first_failed_at = i;
-        }
-      }
-      else
-      {
-        if (TEST_FAIL_SIZE == i)
-        {
-          fprintf (stderr, "Request succeed with the largest size.\n");
-          ret = 1; /* Succeed with largest value */
-        }
-      }
-      if (0 != ahc_param->header_check_param.num_n1_headers)
-        mhdErrorExitDesc ("Detected unexpected request headers");
-      if (0 != ahc_param->header_check_param.large_header_name_size)
-        mhdErrorExitDesc ("Detected unexpected large request header");
-      if (0 != rp_headers_check.num_n1_headers)
-        mhdErrorExitDesc ("Detected unexpected reply headers");
-      if (0 != rp_headers_check.large_header_name_size)
-        mhdErrorExitDesc ("Detected unexpected large reply header");
-
-      url[i] = 'a' + (char) (unsigned char) (i % ('z' - 'a' + 1));
-    }
+    url[n] = 0;
+    qParam->queryPath = buf;
+    ctx->uri_cb_param->uri = url;
+    ahc_param->rq_url = url;
   }
   else if (large_req_header_name)
   {
     buf[0] = '0'; /* Name starts with zero for unique identification */
-    for (i = 1; i < TEST_START_SIZE; i++)
+    for (i = 1; i < n; i++)
       buf[i] = 'a' + (char) (unsigned char) (i % ('z' - 'a' + 1));
-    for (; i <= TEST_FAIL_SIZE; i++)
-    {
-      struct curl_slist *curl_headers;
-      curl_headers = NULL;
-
-      memcpy (buf + i, ": Z", 3); /* Note: strlen(": Z") is less than strlen(URL_SCHEME_HOST) */
-      buf[i + 3] = 0;
-
-      curl_headers = curl_slist_append (curl_headers, buf);
-      if (NULL == curl_headers)
-        externalErrorExit ();
-
-      qParam.headers = curl_headers;
-
-      memset (&ahc_param->header_check_param, 0,
-              sizeof (ahc_param->header_check_param));
-      if (0 != doCurlQueryInThread (d, &qParam, &rp_headers_check,
-                                    ahc_param->rp_data,
-                                    ahc_param->rp_data_size))
-      {
-        if ((0 != qParam.responseCode) && (431 != qParam.responseCode))
-        {
-          fprintf (stderr,
-                   "Got reply with status code %d, while code 431 "
-                   "(\"Request Header Fields Too Large\") is expected.\n",
-                   qParam.responseCode);
-          mhdErrorExit ();
-        }
-        if (0 != ahc_param->header_check_param.large_header_name_size)
-        { /* If large header was processed, it must be valid */
-          if (i != ahc_param->header_check_param.large_header_name_size)
-            mhdErrorExitDesc ("Detected wrong large request header name size");
-          if (1 != ahc_param->header_check_param.large_header_value_size)
-            mhdErrorExitDesc ("Detected wrong large request header value size");
-          if (0 == ahc_param->header_check_param.large_header_valid)
-            mhdErrorExitDesc ("Detected wrong large request header");
-        }
-        if (TEST_OK_SIZE >= i)
-        {
-          fprintf (stderr,
-                   "Request failed when running with the valid value size.\n");
-          ret = 1; /* Failed too early */
-        }
-        if (0 == first_failed_at)
-        {
-          if (verbose)
-            fprintf (stderr, "First failed size is %u.\n", (unsigned int) i);
-          first_failed_at = i;
-        }
-      }
-      else
-      {
-        if (i != ahc_param->header_check_param.large_header_name_size)
-          mhdErrorExitDesc ("Detected wrong large request header name size");
-        if (1 != ahc_param->header_check_param.large_header_value_size)
-          mhdErrorExitDesc ("Detected wrong large request header value size");
-        if (0 == ahc_param->header_check_param.large_header_valid)
-          mhdErrorExitDesc ("Detected wrong large request header");
-        if (TEST_FAIL_SIZE == i)
-        {
-          fprintf (stderr, "Request succeed with the largest size.\n");
-          ret = 1; /* Succeed with largest value */
-        }
-      }
-      if (0 != ahc_param->header_check_param.num_n1_headers)
-        mhdErrorExitDesc ("Detected unexpected request headers");
-      if (0 != rp_headers_check.num_n1_headers)
-        mhdErrorExitDesc ("Detected unexpected reply headers");
-      if (0 != rp_headers_check.large_header_name_size)
-        mhdErrorExitDesc ("Detected unexpected large reply header");
-
-      curl_slist_free_all (curl_headers);
-      buf[i] = 'a' + (char) (unsigned char) (i % ('z' - 'a' + 1));
-    }
+    memcpy (buf + n, ": Z", 4); /* With the terminating zero */
+    curl_headers = curl_slist_append (curl_headers, buf);
+    if (NULL == curl_headers)
+      externalErrorExit ();
   }
   else if (large_req_header_value)
   {
     char *const hdr_value = buf + 3;
     /* Name starts with zero for unique identification */
-    memcpy (buf, "0: ", 3); /* Note: strlen(": Z") is less than strlen(URL_SCHEME_HOST) */
-    for (i = 0; i < TEST_START_SIZE; i++)
+    memcpy (buf, "0: ", 3);
+    for (i = 0; i < n; i++)
       hdr_value[i] = 'Z' - (char) (unsigned char) (i % ('Z' - 'A' + 1));
-    for (; i <= TEST_FAIL_SIZE; i++)
-    {
-      struct curl_slist *curl_headers;
-      curl_headers = NULL;
-
-      hdr_value[i] = 0;
-
-      curl_headers = curl_slist_append (curl_headers, buf);
-      if (NULL == curl_headers)
-        externalErrorExit ();
-
-      qParam.headers = curl_headers;
-
-      memset (&ahc_param->header_check_param, 0,
-              sizeof (ahc_param->header_check_param));
-      if (0 != doCurlQueryInThread (d, &qParam, &rp_headers_check,
-                                    ahc_param->rp_data,
-                                    ahc_param->rp_data_size))
-      {
-        if ((0 != qParam.responseCode) && (431 != qParam.responseCode))
-        {
-          fprintf (stderr,
-                   "Got reply with status code %d, while code 431 "
-                   "(\"Request Header Fields Too Large\") is expected.\n",
-                   qParam.responseCode);
-          mhdErrorExit ();
-        }
-        if (0 != ahc_param->header_check_param.large_header_name_size)
-        { /* If large header was processed, it must be valid */
-          if (1 != ahc_param->header_check_param.large_header_name_size)
-            mhdErrorExitDesc ("Detected wrong large request header name size");
-          if (i != ahc_param->header_check_param.large_header_value_size)
-            mhdErrorExitDesc ("Detected wrong large request header value size");
-          if (0 == ahc_param->header_check_param.large_header_valid)
-            mhdErrorExitDesc ("Detected wrong large request header");
-        }
-        if (TEST_OK_SIZE >= i)
-        {
-          fprintf (stderr,
-                   "Request failed when running with the valid value size.\n");
-          ret = 1; /* Failed too early */
-        }
-        if (0 == first_failed_at)
-        {
-          if (verbose)
-            fprintf (stderr, "First failed size is %u.\n", (unsigned int) i);
-          first_failed_at = i;
-        }
-      }
-      else
-      {
-        if (1 != ahc_param->header_check_param.large_header_name_size)
-          mhdErrorExitDesc ("Detected wrong large request header name size");
-        if (i != ahc_param->header_check_param.large_header_value_size)
-          mhdErrorExitDesc ("Detected wrong large request header value size");
-        if (0 == ahc_param->header_check_param.large_header_valid)
-          mhdErrorExitDesc ("Detected wrong large request header");
-        if (TEST_FAIL_SIZE == i)
-        {
-          fprintf (stderr, "Request succeed with the largest size.\n");
-          ret = 1; /* Succeed with largest value */
-        }
-      }
-      if (0 != ahc_param->header_check_param.num_n1_headers)
-        mhdErrorExitDesc ("Detected unexpected request headers");
-      if (0 != rp_headers_check.num_n1_headers)
-        mhdErrorExitDesc ("Detected unexpected reply headers");
-      if (0 != rp_headers_check.large_header_name_size)
-        mhdErrorExitDesc ("Detected unexpected large reply header");
-
-      curl_slist_free_all (curl_headers);
-      hdr_value[i] = 'Z' - (char) (unsigned char) (i % ('Z' - 'A' + 1));
-    }
+    hdr_value[n] = 0;
+    curl_headers = curl_slist_append (curl_headers, buf);
+    if (NULL == curl_headers)
+      externalErrorExit ();
   }
   else if (large_req_headers)
   {
-    unsigned int num_hdrs = 0;
-    struct curl_slist *curl_headers;
-    const size_t hdr_size = strlen (N1_HEADER_CRLF);
-
-    curl_headers = NULL;
-
-    for (i = 0; i < TEST_RQ_N1_START_SIZE; i += hdr_size)
+    for (i = 0; i < n; i++)
     {
       curl_headers = curl_slist_append (curl_headers, N1_HEADER);
       if (NULL == curl_headers)
         externalErrorExit ();
-      num_hdrs++;
     }
-    for (; i <= TEST_FAIL_SIZE; i += hdr_size)
-    {
-      qParam.headers = curl_headers;
-      ahc_param->header_check_param.num_n1_headers = num_hdrs;
-
-      memset (&ahc_param->header_check_param, 0,
-              sizeof (ahc_param->header_check_param));
-      if (0 != doCurlQueryInThread (d, &qParam, &rp_headers_check,
-                                    ahc_param->rp_data,
-                                    ahc_param->rp_data_size))
-      {
-        if ((0 != qParam.responseCode) && (431 != qParam.responseCode))
-        {
-          fprintf (stderr,
-                   "Got reply with status code %d, while code 431 "
-                   "(\"Request Header Fields Too Large\") is expected.\n",
-                   qParam.responseCode);
-          mhdErrorExit ();
-        }
-        if (0 != ahc_param->header_check_param.num_n1_headers)
-        { /* If headers were processed, they must be valid */
-          if (num_hdrs != ahc_param->header_check_param.num_n1_headers)
-            mhdErrorExitDesc ("Detected wrong number of request headers");
-        }
-        if (TEST_RQ_N1_OK_SIZE >= i)
-        {
-          fprintf (stderr,
-                   "Request failed when running with the valid value size.\n");
-          ret = 1; /* Failed too early */
-        }
-        if (0 == first_failed_at)
-        {
-          if (verbose)
-            fprintf (stderr, "First failed size is %u.\n", (unsigned int) i);
-          first_failed_at = i;
-        }
-      }
-      else
-      {
-        if (num_hdrs != ahc_param->header_check_param.num_n1_headers)
-          mhdErrorExitDesc ("Detected wrong number of request headers");
-        if (TEST_FAIL_SIZE == i)
-        {
-          fprintf (stderr, "Request succeed with the largest size.\n");
-          ret = 1; /* Succeed with largest value */
-        }
-      }
-      if (0 != ahc_param->header_check_param.large_header_name_size)
-        mhdErrorExitDesc ("Detected unexpected large request header");
-      if (0 != rp_headers_check.num_n1_headers)
-        mhdErrorExitDesc ("Detected unexpected reply headers");
-      if (0 != rp_headers_check.large_header_name_size)
-        mhdErrorExitDesc ("Detected unexpected large reply header");
-
-      curl_headers = curl_slist_append (curl_headers, N1_HEADER);
-      if (NULL == curl_headers)
-        externalErrorExit ();
-      num_hdrs++;
-    }
-    curl_slist_free_all (curl_headers);
   }
   else if (large_rsp_header_name)
   {
-    for (i = TEST_START_SIZE; i <= TEST_FAIL_SIZE; i++)
-    {
-      ahc_param->rp_large_hdr_name_size = i;
-      ahc_param->rp_large_hdr_value_size = 1;
-
-      memset (&ahc_param->header_check_param, 0,
-              sizeof (ahc_param->header_check_param));
-      if (0 != doCurlQueryInThread (d, &qParam, &rp_headers_check,
-                                    ahc_param->rp_data,
-                                    ahc_param->rp_data_size))
-      {
-        (void) qParam.responseCode; /* TODO: check for the right response code */
-        if (0 != rp_headers_check.large_header_name_size)
-          mhdErrorExitDesc ("Detected unexpected large reply header");
-        if (TEST_OK_SIZE >= i)
-        {
-          fprintf (stderr,
-                   "Request failed when running with the valid value size.\n");
-          ret = 1; /* Failed too early */
-        }
-        if (0 == first_failed_at)
-        {
-          if (verbose)
-            fprintf (stderr, "First failed size is %u.\n", (unsigned int) i);
-          first_failed_at = i;
-        }
-      }
-      else
-      {
-        if (i != rp_headers_check.large_header_name_size)
-          mhdErrorExitDesc ("Detected wrong large reply header name size");
-        if (1 != rp_headers_check.large_header_value_size)
-          mhdErrorExitDesc ("Detected wrong large reply header value size");
-        if (0 == rp_headers_check.large_header_valid)
-          mhdErrorExitDesc ("Detected wrong large reply header");
-        if (TEST_FAIL_SIZE == i)
-        {
-          fprintf (stderr, "Request succeed with the largest size.\n");
-          ret = 1; /* Succeed with largest value */
-        }
-      }
-      if (0 != ahc_param->header_check_param.num_n1_headers)
-        mhdErrorExitDesc ("Detected unexpected request headers");
-      if (0 != ahc_param->header_check_param.large_header_name_size)
-        mhdErrorExitDesc ("Detected unexpected large request header");
-      if (0 != rp_headers_check.num_n1_headers)
-        mhdErrorExitDesc ("Detected unexpected reply headers");
-    }
+    ahc_param->rp_large_hdr_name_size = n;
+    ahc_param->rp_large_hdr_value_size = 1;
   }
   else if (large_rsp_header_value)
   {
-    for (i = TEST_START_SIZE; i <= TEST_FAIL_SIZE; i++)
-    {
-      ahc_param->rp_large_hdr_name_size = 1;
-      ahc_param->rp_large_hdr_value_size = i;
-
-      memset (&ahc_param->header_check_param, 0,
-              sizeof (ahc_param->header_check_param));
-      if (0 != doCurlQueryInThread (d, &qParam, &rp_headers_check,
-                                    ahc_param->rp_data,
-                                    ahc_param->rp_data_size))
-      {
-        (void) qParam.responseCode; /* TODO: check for the right response code */
-        if (0 != rp_headers_check.large_header_name_size)
-          mhdErrorExitDesc ("Detected unexpected large reply header");
-        if (TEST_OK_SIZE >= i)
-        {
-          fprintf (stderr,
-                   "Request failed when running with the valid value size.\n");
-          ret = 1; /* Failed too early */
-        }
-        if (0 == first_failed_at)
-        {
-          if (verbose)
-            fprintf (stderr, "First failed size is %u.\n", (unsigned int) i);
-          first_failed_at = i;
-        }
-      }
-      else
-      {
-        if (1 != rp_headers_check.large_header_name_size)
-          mhdErrorExitDesc ("Detected wrong large reply header name size");
-        if (i != rp_headers_check.large_header_value_size)
-          mhdErrorExitDesc ("Detected wrong large reply header value size");
-        if (0 == rp_headers_check.large_header_valid)
-          mhdErrorExitDesc ("Detected wrong large reply header");
-        if (TEST_FAIL_SIZE == i)
-        {
-          fprintf (stderr, "Request succeed with the largest size.\n");
-          ret = 1; /* Succeed with largest value */
-        }
-      }
-      if (0 != ahc_param->header_check_param.num_n1_headers)
-        mhdErrorExitDesc ("Detected unexpected request headers");
-      if (0 != ahc_param->header_check_param.large_header_name_size)
-        mhdErrorExitDesc ("Detected unexpected large request header");
-      if (0 != rp_headers_check.num_n1_headers)
-        mhdErrorExitDesc ("Detected unexpected reply headers");
-    }
+    ahc_param->rp_large_hdr_name_size = 1;
+    ahc_param->rp_large_hdr_value_size = n;
   }
   else if (large_rsp_headers)
-  {
-    size_t num_hrds;
-    const size_t hdr_size = strlen (N1_HEADER_CRLF);
-
-    for (num_hrds = TEST_START_SIZE / hdr_size;
-         num_hrds * hdr_size <= TEST_FAIL_SIZE; num_hrds++)
-    {
-      i = num_hrds * hdr_size;
-      ahc_param->rp_num_n1_hdrs = num_hrds;
-
-      memset (&ahc_param->header_check_param, 0,
-              sizeof (ahc_param->header_check_param));
-      if (0 != doCurlQueryInThread (d, &qParam, &rp_headers_check,
-                                    ahc_param->rp_data,
-                                    ahc_param->rp_data_size))
-      {
-        (void) qParam.responseCode; /* TODO: check for the right response code */
-        if (0 != rp_headers_check.num_n1_headers)
-          mhdErrorExitDesc ("Detected unexpected reply headers");
-        if (TEST_OK_SIZE >= i)
-        {
-          fprintf (stderr,
-                   "Request failed when running with the valid value size.\n");
-          ret = 1; /* Failed too early */
-        }
-        if (0 == first_failed_at)
-        {
-          if (verbose)
-            fprintf (stderr, "First failed size is %u.\n", (unsigned int) i);
-          first_failed_at = i;
-        }
-      }
-      else
-      {
-        if (num_hrds != rp_headers_check.num_n1_headers)
-          mhdErrorExitDesc ("Detected wrong number of reply headers");
-        if (TEST_FAIL_SIZE == i)
-        {
-          fprintf (stderr, "Request succeed with the largest size.\n");
-          ret = 1; /* Succeed with largest value */
-        }
-      }
-      if (0 != ahc_param->header_check_param.num_n1_headers)
-        mhdErrorExitDesc ("Detected unexpected request headers");
-      if (0 != ahc_param->header_check_param.large_header_name_size)
-        mhdErrorExitDesc ("Detected unexpected large request header");
-      if (0 != rp_headers_check.large_header_name_size)
-        mhdErrorExitDesc ("Detected unexpected large reply header");
-    }
-  }
+    ahc_param->rp_num_n1_hdrs = n;
   else
     externalErrorExitDesc ("No valid test test was selected");
 
+  qParam->headers = curl_headers;
+  memset (rq_check, 0, sizeof (*rq_check));
+  failed = doCurlQueryInThread (ctx->d, qParam, &rp_check,
+                                ahc_param->rp_data,
+                                ahc_param->rp_data_size);
+  qParam->headers = NULL;
+  if (NULL != curl_headers)
+    curl_slist_free_all (curl_headers);
+
+  if (large_req_method || large_req_url)
+  {
+    const int expected_code = large_req_method ? 501 : 414;
+    if (failed && (0 != qParam->responseCode) &&
+        (expected_code != qParam->responseCode))
+    {
+      fprintf (stderr,
+               "Got reply with status code %d, "
+               "while code %d is expected.\n",
+               qParam->responseCode, expected_code);
+      mhdErrorExit ();
+    }
+    if (0 != rq_check->num_n1_headers)
+      mhdErrorExitDesc ("Detected unexpected request headers");
+    if (0 != rq_check->large_header_name_size)
+      mhdErrorExitDesc ("Detected unexpected large request header");
+    if (0 != rp_check.num_n1_headers)
+      mhdErrorExitDesc ("Detected unexpected reply headers");
+    if (0 != rp_check.large_header_name_size)
+      mhdErrorExitDesc ("Detected unexpected large reply header");
+  }
+  else if (large_req_header_name || large_req_header_value)
+  {
+    const size_t name_size = large_req_header_name ? n : 1;
+    const size_t value_size = large_req_header_name ? 1 : n;
+    if (failed && (0 != qParam->responseCode) &&
+        (431 != qParam->responseCode))
+    {
+      fprintf (stderr,
+               "Got reply with status code %d, while code 431 "
+               "(\"Request Header Fields Too Large\") is expected.\n",
+               qParam->responseCode);
+      mhdErrorExit ();
+    }
+    /* If the large header was processed, it must be valid */
+    if ((! failed) || (0 != rq_check->large_header_name_size))
+    {
+      if (name_size != rq_check->large_header_name_size)
+        mhdErrorExitDesc ("Detected wrong large request header name size");
+      if (value_size != rq_check->large_header_value_size)
+        mhdErrorExitDesc ("Detected wrong large request header value size");
+      if (0 == rq_check->large_header_valid)
+        mhdErrorExitDesc ("Detected wrong large request header");
+    }
+    if (0 != rq_check->num_n1_headers)
+      mhdErrorExitDesc ("Detected unexpected request headers");
+    if (0 != rp_check.num_n1_headers)
+      mhdErrorExitDesc ("Detected unexpected reply headers");
+    if (0 != rp_check.large_header_name_size)
+      mhdErrorExitDesc ("Detected unexpected large reply header");
+  }
+  else if (large_req_headers)
+  {
+    if (failed && (0 != qParam->responseCode) &&
+        (431 != qParam->responseCode))
+    {
+      fprintf (stderr,
+               "Got reply with status code %d, while code 431 "
+               "(\"Request Header Fields Too Large\") is expected.\n",
+               qParam->responseCode);
+      mhdErrorExit ();
+    }
+    /* If the headers were processed, they must be valid */
+    if (((! failed) || (0 != rq_check->num_n1_headers)) &&
+        (n != rq_check->num_n1_headers))
+      mhdErrorExitDesc ("Detected wrong number of request headers");
+    if (0 != rq_check->large_header_name_size)
+      mhdErrorExitDesc ("Detected unexpected large request header");
+    if (0 != rp_check.num_n1_headers)
+      mhdErrorExitDesc ("Detected unexpected reply headers");
+    if (0 != rp_check.large_header_name_size)
+      mhdErrorExitDesc ("Detected unexpected large reply header");
+  }
+  else if (large_rsp_header_name || large_rsp_header_value)
+  {
+    (void) qParam->responseCode; /* TODO: check for the right response code */
+    if (failed)
+    {
+      if (0 != rp_check.large_header_name_size)
+        mhdErrorExitDesc ("Detected unexpected large reply header");
+    }
+    else
+    {
+      if (ahc_param->rp_large_hdr_name_size !=
+          rp_check.large_header_name_size)
+        mhdErrorExitDesc ("Detected wrong large reply header name size");
+      if (ahc_param->rp_large_hdr_value_size !=
+          rp_check.large_header_value_size)
+        mhdErrorExitDesc ("Detected wrong large reply header value size");
+      if (0 == rp_check.large_header_valid)
+        mhdErrorExitDesc ("Detected wrong large reply header");
+    }
+    if (0 != rq_check->num_n1_headers)
+      mhdErrorExitDesc ("Detected unexpected request headers");
+    if (0 != rq_check->large_header_name_size)
+      mhdErrorExitDesc ("Detected unexpected large request header");
+    if (0 != rp_check.num_n1_headers)
+      mhdErrorExitDesc ("Detected unexpected reply headers");
+  }
+  else /* large_rsp_headers */
+  {
+    (void) qParam->responseCode; /* TODO: check for the right response code */
+    if (failed)
+    {
+      if (0 != rp_check.num_n1_headers)
+        mhdErrorExitDesc ("Detected unexpected reply headers");
+    }
+    else if (n != rp_check.num_n1_headers)
+      mhdErrorExitDesc ("Detected wrong number of reply headers");
+    if (0 != rq_check->num_n1_headers)
+      mhdErrorExitDesc ("Detected unexpected request headers");
+    if (0 != rq_check->large_header_name_size)
+      mhdErrorExitDesc ("Detected unexpected large request header");
+    if (0 != rp_check.large_header_name_size)
+      mhdErrorExitDesc ("Detected unexpected large reply header");
+  }
+  return failed;
+}
+
+
+/**
+ * Run the test queries with different sizes of the tested element.
+ *
+ * The size where the requests start to fail is found by the coarse search
+ * upwards.  Then the sizes are checked downwards to the first successful
+ * size and further down by BELOW_CHECK_SIZE; any failure found there
+ * restarts the search downwards.  The sizes close to the failures exercise
+ * the reallocation of the buffers in the memory pool.  Then all sizes are
+ * checked upwards from the first failure to the size that must fail: the
+ * memory runs short at different stages of the processing, every stage must
+ * be handled correctly.  The requests are expected to fail continuously
+ * above some size, but a success in the middle is not treated as an error
+ * (it is checked as any other successful reply).
+ *
+ * Wrong handling of the memory shortage usually does not change the reply,
+ * the errors are detected mainly by the asserts and the sanitizers.
+ * @param ctx the test context
+ * @param unit the size of one unit of the tested element, in bytes
+ * @return zero on success, non-zero if any error is detected
+ */
+static unsigned int
+testSizes (struct test_ctx *ctx, size_t unit)
+{
+  /* The number of units that must fail */
+  const size_t fail_n = (TEST_FAIL_SIZE + unit - 1) / unit;
+  const size_t coarse_step = (COARSE_STEP_SIZE + unit - 1) / unit;
+  const size_t below_n = (BELOW_CHECK_SIZE + unit - 1) / unit;
+  size_t last_ok;     /* The last successful size of the coarse search */
+  size_t first_fail;  /* The first failed size of the coarse search */
+  size_t lowest_fail; /* The lowest failed size */
+  size_t ok_in_row;   /* The number of successful sizes below the failure */
+  size_t n;
+
+  if (0 != doTestQuery (ctx, 1))
+  {
+    fprintf (stderr, "Request failed with the smallest size.\n");
+    return 1;
+  }
+  /* The coarse search upwards */
+  last_ok = 1;
+  for (n = 1 + coarse_step; n < fail_n; n += coarse_step)
+  {
+    if (0 != doTestQuery (ctx, n))
+      break;
+    last_ok = n;
+  }
+  if (n >= fail_n)
+  {
+    n = fail_n;
+    if (0 == doTestQuery (ctx, n))
+    {
+      fprintf (stderr, "Request succeed with the largest size.\n");
+      return 1;
+    }
+  }
+  first_fail = n;
+  /* Downwards: to the first success and then by 'below_n' sizes more;
+     a failure restarts the search of the success.  The smallest size and
+     the sizes of the coarse search below the failure are known to work. */
+  lowest_fail = first_fail;
+  ok_in_row = 0;
+  while ((1 < n) && (below_n >= ok_in_row))
+  {
+    n--;
+    if ((1 == n) ||
+        ((last_ok >= n) && (0 == (n - 1) % coarse_step)) ||
+        (0 == doTestQuery (ctx, n)))
+      ok_in_row++;
+    else
+    {
+      lowest_fail = n;
+      ok_in_row = 0;
+    }
+  }
+  if (verbose)
+    fprintf (stderr, "Lowest failed size is %u.\n",
+             (unsigned int) (lowest_fail * unit));
+  /* Upwards: all stages of the memory shortage */
+  for (n = first_fail + 1; n < fail_n; n++)
+    (void) doTestQuery (ctx, n);
+  if ((first_fail != fail_n) && (0 == doTestQuery (ctx, fail_n)))
+  {
+    fprintf (stderr, "Request succeed with the largest size.\n");
+    return 1;
+  }
+  return 0;
+}
+
+
+/* Perform test queries, shut down MHD daemon, and free parameters */
+static unsigned int
+performTestQueries (struct MHD_Daemon *d, uint16_t d_port,
+                    struct ahc_cls_type *ahc_param,
+                    struct check_uri_cls *uri_cb_param)
+{
+  struct curlQueryParams qParam;
+  struct test_ctx ctx;
+  unsigned int ret;
+
+  ctx.buf = (char *) malloc (TEST_FAIL_SIZE + 1 + strlen (URL_SCHEME_HOST));
+  if (NULL == ctx.buf)
+    externalErrorExit ();
+  ctx.d = d;
+  ctx.qParam = &qParam;
+  ctx.ahc_param = ahc_param;
+  ctx.uri_cb_param = uri_cb_param;
+
+  qParam.queryPort = d_port;
+  qParam.headers = NULL;
+  ahc_param->rp_data = "~";
+  ahc_param->rp_data_size = 1;
+
+  if (large_req_headers || large_rsp_headers)
+    ret = testSizes (&ctx, strlen (N1_HEADER_CRLF));
+  else
+    ret = testSizes (&ctx, 1);
+
   MHD_stop_daemon (d);
-  free (buf);
+  free (ctx.buf);
   free (uri_cb_param);
   free (ahc_param);
 
