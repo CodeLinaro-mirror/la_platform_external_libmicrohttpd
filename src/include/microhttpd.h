@@ -2860,7 +2860,8 @@ typedef enum MHD_Result
  *
  * The callback is to copy at most @a max bytes of content into @a buf.
  * The total number of bytes that has been placed into @a buf should be
- * returned.
+ * returned.  Returning a value larger than @a max is not legal;
+ * libmicrohttpd treats it just as #MHD_CONTENT_READER_END_WITH_ERROR.
  *
  * Note that returning zero will cause libmicrohttpd to try again.
  * Thus, returning zero should only be used in conjunction
