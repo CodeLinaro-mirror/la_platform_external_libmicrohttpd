@@ -1391,6 +1391,35 @@ MHD_send_sendfile_ (struct MHD_Connection *connection)
 
 #endif /* _MHD_HAVE_SENDFILE */
 
+
+/**
+ * Advance the tracking of the iovec response by the processed amount.
+ *
+ * @param r_iov the pointer to iov data structure with tracking
+ * @param size the number of processed bytes, must not exceed the amount
+ *             of the not yet processed data
+ */
+void
+MHD_iovec_track_advance_ (struct MHD_iovec_track_ *r_iov,
+                          size_t size)
+{
+  while ((0 != size) && (r_iov->iov[r_iov->sent].iov_len <= size))
+  {
+    size -= r_iov->iov[r_iov->sent].iov_len;
+    r_iov->sent++; /* The iov element has been completely processed */
+    mhd_assert ((r_iov->cnt > r_iov->sent) || (0 == size));
+  }
+  if (0 != size)
+  {
+    mhd_assert (r_iov->cnt > r_iov->sent);
+    /* The current iov element has been partially processed */
+    r_iov->iov[r_iov->sent].iov_base =
+      (void *) ((uint8_t *) r_iov->iov[r_iov->sent].iov_base + size);
+    r_iov->iov[r_iov->sent].iov_len -= (MHD_iov_size_) size;
+  }
+}
+
+
 #if defined(MHD_VECT_SEND)
 
 
@@ -1514,36 +1543,16 @@ send_iov_nontls (struct MHD_Connection *connection,
   }
 
   /* Some data has been sent */
-  if (1)
-  {
-    size_t track_sent = (size_t) res;
-    /* Adjust the internal tracking information for the iovec to
-     * take this last send into account. */
-    while ((0 != track_sent) && (r_iov->iov[r_iov->sent].iov_len <= track_sent))
-    {
-      track_sent -= r_iov->iov[r_iov->sent].iov_len;
-      r_iov->sent++; /* The iov element has been completely sent */
-      mhd_assert ((r_iov->cnt > r_iov->sent) || (0 == track_sent));
-    }
-
-    if (r_iov->cnt == r_iov->sent)
-      post_send_setopt (connection, true, push_data);
-    else
-    {
+  /* Adjust the internal tracking information for the iovec to
+   * take this last send into account. */
+  MHD_iovec_track_advance_ (r_iov, (size_t) res);
+  if (r_iov->cnt == r_iov->sent)
+    post_send_setopt (connection, true, push_data);
 #ifdef EPOLL_SUPPORT
-      connection->epoll_state &=
-        ~((enum MHD_EpollState) MHD_EPOLL_STATE_WRITE_READY);
+  else
+    connection->epoll_state &=
+      ~((enum MHD_EpollState) MHD_EPOLL_STATE_WRITE_READY);
 #endif /* EPOLL_SUPPORT */
-      if (0 != track_sent)
-      {
-        mhd_assert (r_iov->cnt > r_iov->sent);
-        /* The last iov element has been partially sent */
-        r_iov->iov[r_iov->sent].iov_base =
-          (void *) ((uint8_t *) r_iov->iov[r_iov->sent].iov_base + track_sent);
-        r_iov->iov[r_iov->sent].iov_len -= (MHD_iov_size_) track_sent;
-      }
-    }
-  }
 
   return res;
 }
@@ -1605,13 +1614,8 @@ send_iov_emu (struct MHD_Connection *connection,
 
     if (r_iov->iov[r_iov->sent].iov_len != (size_t) res)
     {
-      const size_t sent = (size_t) res;
-      /* Incomplete buffer has been sent.
-       * Adjust buffer of the last element. */
-      r_iov->iov[r_iov->sent].iov_base =
-        (void *) ((uint8_t *) r_iov->iov[r_iov->sent].iov_base + sent);
-      r_iov->iov[r_iov->sent].iov_len -= (MHD_iov_size_) sent;
-
+      /* Incomplete buffer has been sent */
+      MHD_iovec_track_advance_ (r_iov, (size_t) res);
       return (ssize_t) total_sent;
     }
     /* The iov element has been completely sent */

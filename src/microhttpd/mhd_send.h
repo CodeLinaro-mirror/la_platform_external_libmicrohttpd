@@ -160,4 +160,16 @@ MHD_send_iovec_ (struct MHD_Connection *connection,
                  bool push_data);
 
 
+/**
+ * Advance the tracking of the iovec response by the processed amount.
+ *
+ * @param r_iov the pointer to iov data structure with tracking
+ * @param size the number of processed bytes, must not exceed the amount
+ *             of the not yet processed data
+ */
+void
+MHD_iovec_track_advance_ (struct MHD_iovec_track_ *r_iov,
+                          size_t size);
+
+
 #endif /* MHD_SEND_H */
