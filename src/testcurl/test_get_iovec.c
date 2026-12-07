@@ -64,32 +64,207 @@
 #define MHD_CPU_COUNT 2
 #endif
 
-#define TESTSTR_IOVLEN 20480
+/* The connection memory pool size for the small pool test */
+#define SMALL_POOL_SIZE ((sizeof(void *) > 8) ? 2048 : 1024)
+
+/* The size of one element of the reply, scaled with the small pool size:
+   the reply is much larger than the pool */
+#define TESTSTR_IOVLEN (20 * SMALL_POOL_SIZE)
 #define TESTSTR_IOVCNT 20
 #define TESTSTR_SIZE   (TESTSTR_IOVCNT * TESTSTR_IOVLEN)
 
+/* The timeout of a test request, in seconds.
+   Could be increased to facilitate debugging */
+#ifndef MHD_TEST_TIMEOUTS_VAL
+#define MHD_TEST_TIMEOUTS_VAL 5
+#endif /* ! MHD_TEST_TIMEOUTS_VAL */
+
+/* The number of replies with the same response object */
+#define SHARED_REPLIES 3
+
+/* The footer of the replies, sent only with the chunked encoding */
+#define TEST_FOOTER_NAME "X-Test-Footer"
+#define TEST_FOOTER_VALUE "done"
+
 static int oneone;
 
+/* Non-zero if the application sets the chunked encoding */
+static int use_chunked;
+
 static int readbuf[TESTSTR_SIZE * 2 / sizeof(int)];
+
+/* The number of cleanups of the non-contiguous response data */
+static unsigned int ncont_freed;
+
+/* The response for the shared response test */
+static struct MHD_Response *shared_response;
 
 struct CBC
 {
   char *buf;
   size_t pos;
   size_t size;
+  /* Set if the complete header section has been received */
+  int headers_complete;
+  /* Set if "Transfer-Encoding: chunked" has been received,
+     -1 if the header is invalid or repeated */
+  int chunked;
+  /* The value of "Content-Length", -1 if the header has not been received,
+     -2 if the header is invalid or repeated */
+  long length;
+  /* The number of the received test footers */
+  unsigned int footers;
 };
+
+
+static void
+init_cbc (struct CBC *cbc)
+{
+  memset (cbc, 0, sizeof(*cbc));
+  cbc->buf = (char *) readbuf;
+  cbc->size = sizeof(readbuf);
+  cbc->length = -1;
+}
 
 
 static size_t
 copyBuffer (void *ptr, size_t size, size_t nmemb, void *ctx)
 {
-  struct CBC *cbc = ctx;
+  struct CBC *cbc = (struct CBC *) ctx;
 
   if (cbc->pos + size * nmemb > cbc->size)
     _exit (7);                   /* overflow */
   memcpy (&cbc->buf[cbc->pos], ptr, size * nmemb);
   cbc->pos += size * nmemb;
   return size * nmemb;
+}
+
+
+/**
+ * Compare the start of the header line with the lowercase text,
+ * ignoring the case of the line.
+ * @return non-zero if the line starts with the text
+ */
+static int
+starts_caseless (const char *line, size_t len, const char *text,
+                 size_t text_len)
+{
+  size_t i;
+
+  if (len < text_len)
+    return 0;
+  for (i = 0; i < text_len; ++i)
+  {
+    char c = line[i];
+    if (('A' <= c) && ('Z' >= c))
+      c = (char) (c - 'A' + 'a');
+    if (text[i] != c)
+      return 0;
+  }
+  return 1;
+}
+
+
+/**
+ * Parse the value of "Content-Length": a single SP, the digits and CRLF.
+ * @return the value, -2 if the value is invalid
+ */
+static long
+parse_length (const char *value, size_t len)
+{
+  long length = 0;
+  size_t i;
+
+  /* Limit the number of digits to fit the value into the 'long' type */
+  if ((4 > len) || (12 < len) || (' ' != value[0]) ||
+      ('\r' != value[len - 2]) || ('\n' != value[len - 1]))
+    return -2;
+  for (i = 1; i < len - 2; ++i)
+  {
+    if (('0' > value[i]) || ('9' < value[i]))
+      return -2;
+    length = length * 10 + (value[i] - '0');
+  }
+  return length;
+}
+
+
+static size_t
+check_header (char *ptr, size_t size, size_t nmemb, void *ctx)
+{
+  static const char te_name[] = "transfer-encoding:";
+  static const char te_line[] = "transfer-encoding: chunked\r\n";
+  static const char cl_name[] = "content-length:";
+  /* TEST_FOOTER_NAME in lowercase */
+  static const char footer_name[] = "x-test-footer:";
+  static const char footer_value[] = " " TEST_FOOTER_VALUE "\r\n";
+  struct CBC *cbc = (struct CBC *) ctx;
+  const size_t len = size * nmemb;
+
+  if ((2 == len) && ('\r' == ptr[0]) && ('\n' == ptr[1]))
+    cbc->headers_complete = 1;
+  else if (cbc->headers_complete)
+  { /* The trailer section */
+    /* The field name is case-insensitive, the value must be exact */
+    if ((sizeof(footer_name) - 1 + sizeof(footer_value) - 1 == len) &&
+        starts_caseless (ptr, len, footer_name, sizeof(footer_name) - 1) &&
+        (0 == memcmp (ptr + sizeof(footer_name) - 1, footer_value,
+                      sizeof(footer_value) - 1)))
+      ++cbc->footers;
+  }
+  else if (starts_caseless (ptr, len, te_name, sizeof(te_name) - 1))
+  {
+    /* The whole line must match, the header must not be repeated */
+    if ((0 == cbc->chunked) && (sizeof(te_line) - 1 == len) &&
+        starts_caseless (ptr, len, te_line, sizeof(te_line) - 1))
+      cbc->chunked = 1;
+    else
+      cbc->chunked = -1;
+  }
+  else if (starts_caseless (ptr, len, cl_name, sizeof(cl_name) - 1))
+  {
+    if (-1 != cbc->length)
+      cbc->length = -2; /* Repeated */
+    else
+      cbc->length = parse_length (ptr + sizeof(cl_name) - 1,
+                                  len - (sizeof(cl_name) - 1));
+  }
+  return len;
+}
+
+
+/**
+ * Check the reply headers and footers.
+ * @return zero on success, 4194304 otherwise
+ */
+static unsigned int
+check_headers (const struct CBC *cbc)
+{
+  /* The chunked encoding is not used for HTTP/1.0 clients
+     (see MHD_add_response_header()) */
+  const int chunked = use_chunked && oneone;
+  /* "Content-Length" must not be sent with "Transfer-Encoding"
+     (RFC 9112, Section 6.2) */
+  const long length = chunked ? -1L : (long) TESTSTR_SIZE;
+  /* The footers are sent only with the chunked encoding */
+  const unsigned int footers = chunked ? 1U : 0U;
+
+  if (! cbc->headers_complete)
+    fprintf (stderr, "The header section is incomplete\n");
+  else if (0 > cbc->chunked)
+    fprintf (stderr, "Invalid or repeated \"Transfer-Encoding\"\n");
+  else if ((0 != chunked) != (0 != cbc->chunked))
+    fprintf (stderr, "\"Transfer-Encoding: chunked\" was %sexpected\n",
+             chunked ? "" : "not ");
+  else if (length != cbc->length)
+    fprintf (stderr, "Expected Content-Length %ld, got %ld\n",
+             length, cbc->length);
+  else if (footers != cbc->footers)
+    fprintf (stderr, "Expected %u test footers, got %u\n",
+             footers, cbc->footers);
+  else
+    return 0;
+  return 4194304;
 }
 
 
@@ -114,6 +289,27 @@ iovncont_free_callback (void *cls)
   for (i = 0; i < TESTSTR_IOVCNT; ++i)
     free (data->ptrs[i]);
   free (data);
+  ++ncont_freed;
+}
+
+
+/**
+ * Add the test footer and, if required, the chunked encoding.
+ * @param response the response to set up, aborts if NULL
+ */
+static void
+setup_response (struct MHD_Response *response)
+{
+  if (NULL == response)
+    abort ();
+  if (MHD_YES != MHD_add_response_footer (response, TEST_FOOTER_NAME,
+                                          TEST_FOOTER_VALUE))
+    abort ();
+  if (use_chunked &&
+      (MHD_YES != MHD_add_response_header (response,
+                                           MHD_HTTP_HEADER_TRANSFER_ENCODING,
+                                           "chunked")))
+    abort ();
 }
 
 
@@ -167,7 +363,7 @@ ahc_cont (void *cls,
   *req_cls = NULL;
 
   /* Create some test data. */
-  if (NULL == (data = malloc (TESTSTR_SIZE)))
+  if (NULL == (data = (int *) malloc (TESTSTR_SIZE)))
     return MHD_NO;
 
   for (i = 0; i < (int) (TESTSTR_SIZE / sizeof(int)); ++i)
@@ -186,6 +382,7 @@ ahc_cont (void *cls,
                                              TESTSTR_IOVCNT,
                                              &iov_free_callback,
                                              data);
+  setup_response (response);
   ret = MHD_queue_response (connection, MHD_HTTP_OK, response);
   MHD_destroy_response (response);
   if (ret == MHD_NO)
@@ -194,35 +391,19 @@ ahc_cont (void *cls,
 }
 
 
-static enum MHD_Result
-ahc_ncont (void *cls,
-           struct MHD_Connection *connection,
-           const char *url,
-           const char *method,
-           const char *version,
-           const char *upload_data, size_t *upload_data_size,
-           void **req_cls)
+/**
+ * Create the response from non-contiguous buffers.
+ * @return the response, aborts on error
+ */
+static struct MHD_Response *
+make_ncont_response (void)
 {
-  static int ptr;
   struct MHD_Response *response;
-  enum MHD_Result ret;
   struct MHD_IoVec iov[TESTSTR_IOVCNT];
   struct iovncont_data *clear_cls;
   int i, j;
-  (void) cls;
-  (void) url; (void) version;                      /* Unused. Silent compiler warning. */
-  (void) upload_data; (void) upload_data_size;     /* Unused. Silent compiler warning. */
 
-  if (0 != strcmp (MHD_HTTP_METHOD_GET, method))
-    return MHD_NO;              /* unexpected method */
-  if (&ptr != *req_cls)
-  {
-    *req_cls = &ptr;
-    return MHD_YES;
-  }
-  *req_cls = NULL;
-
-  clear_cls = malloc (sizeof(struct iovncont_data));
+  clear_cls = (struct iovncont_data *) malloc (sizeof(struct iovncont_data));
   if (NULL == clear_cls)
     abort ();
   memset (iov, 0, sizeof(struct MHD_IoVec) * TESTSTR_IOVCNT);
@@ -231,7 +412,7 @@ ahc_ncont (void *cls,
   for (j = TESTSTR_IOVCNT - 1; j >= 0; --j)
   {
     int *data;
-    data = malloc (TESTSTR_IOVLEN);
+    data = (int *) malloc (TESTSTR_IOVLEN);
     if (NULL == data)
       abort ();
     clear_cls->ptrs[j] = (void *) data;
@@ -249,6 +430,37 @@ ahc_ncont (void *cls,
                                              TESTSTR_IOVCNT,
                                              &iovncont_free_callback,
                                              clear_cls);
+  setup_response (response);
+  return response;
+}
+
+
+static enum MHD_Result
+ahc_ncont (void *cls,
+           struct MHD_Connection *connection,
+           const char *url,
+           const char *method,
+           const char *version,
+           const char *upload_data, size_t *upload_data_size,
+           void **req_cls)
+{
+  static int ptr;
+  struct MHD_Response *response;
+  enum MHD_Result ret;
+  (void) cls;
+  (void) url; (void) version;                      /* Unused. Silent compiler warning. */
+  (void) upload_data; (void) upload_data_size;     /* Unused. Silent compiler warning. */
+
+  if (0 != strcmp (MHD_HTTP_METHOD_GET, method))
+    return MHD_NO;              /* unexpected method */
+  if (&ptr != *req_cls)
+  {
+    *req_cls = &ptr;
+    return MHD_YES;
+  }
+  *req_cls = NULL;
+
+  response = make_ncont_response ();
   ret = MHD_queue_response (connection,
                             MHD_HTTP_OK,
                             response);
@@ -256,6 +468,35 @@ ahc_ncont (void *cls,
   if (ret == MHD_NO)
     abort ();
   return ret;
+}
+
+
+static enum MHD_Result
+ahc_shared (void *cls,
+            struct MHD_Connection *connection,
+            const char *url,
+            const char *method,
+            const char *version,
+            const char *upload_data, size_t *upload_data_size,
+            void **req_cls)
+{
+  static int ptr;
+  (void) cls;
+  (void) url; (void) version;                      /* Unused. Silent compiler warning. */
+  (void) upload_data; (void) upload_data_size;     /* Unused. Silent compiler warning. */
+
+  if (0 != strcmp (MHD_HTTP_METHOD_GET, method))
+    return MHD_NO;              /* unexpected method */
+  if (&ptr != *req_cls)
+  {
+    *req_cls = &ptr;
+    return MHD_YES;
+  }
+  *req_cls = NULL;
+
+  if (MHD_NO == MHD_queue_response (connection, MHD_HTTP_OK, shared_response))
+    abort ();
+  return MHD_YES;
 }
 
 
@@ -272,14 +513,14 @@ testInternalGet (bool contiguous)
     port = 0;
   else
   {
-    port = 1200;
+    port = 1600;
     if (oneone)
       port += 10;
+    if (use_chunked)
+      port += 50;
   }
 
-  cbc.buf = (char *) readbuf;
-  cbc.size = sizeof(readbuf);
-  cbc.pos = 0;
+  init_cbc (&cbc);
 
   if (contiguous)
   {
@@ -309,13 +550,16 @@ testInternalGet (bool contiguous)
   curl_easy_setopt (c, CURLOPT_PORT, (long) port);
   curl_easy_setopt (c, CURLOPT_WRITEFUNCTION, &copyBuffer);
   curl_easy_setopt (c, CURLOPT_WRITEDATA, &cbc);
+  curl_easy_setopt (c, CURLOPT_HEADERFUNCTION, &check_header);
+  curl_easy_setopt (c, CURLOPT_HEADERDATA, &cbc);
   curl_easy_setopt (c, CURLOPT_FAILONERROR, 1L);
-  curl_easy_setopt (c, CURLOPT_TIMEOUT, 150L);
-  curl_easy_setopt (c, CURLOPT_CONNECTTIMEOUT, 150L);
+  curl_easy_setopt (c, CURLOPT_TIMEOUT, (long) MHD_TEST_TIMEOUTS_VAL);
+  curl_easy_setopt (c, CURLOPT_CONNECTTIMEOUT,
+                    (long) MHD_TEST_TIMEOUTS_VAL);
   if (oneone)
-    curl_easy_setopt (c, CURLOPT_HTTP_VERSION, CURL_HTTP_VERSION_1_1);
+    curl_easy_setopt (c, CURLOPT_HTTP_VERSION, (long) CURL_HTTP_VERSION_1_1);
   else
-    curl_easy_setopt (c, CURLOPT_HTTP_VERSION, CURL_HTTP_VERSION_1_0);
+    curl_easy_setopt (c, CURLOPT_HTTP_VERSION, (long) CURL_HTTP_VERSION_1_0);
   /* NOTE: use of CONNECTTIMEOUT without also
      setting NOSIGNAL results in really weird
      crashes on my system!*/
@@ -336,7 +580,7 @@ testInternalGet (bool contiguous)
     return 4;
   if (0 != check_read_data (cbc.buf, cbc.pos))
     return 8;
-  return 0;
+  return check_headers (&cbc);
 }
 
 
@@ -353,14 +597,14 @@ testMultithreadedGet (void)
     port = 0;
   else
   {
-    port = 1201;
+    port = 1601;
     if (oneone)
       port += 10;
+    if (use_chunked)
+      port += 50;
   }
 
-  cbc.buf = (char *) readbuf;
-  cbc.size = sizeof(readbuf);
-  cbc.pos = 0;
+  init_cbc (&cbc);
   d = MHD_start_daemon (MHD_USE_THREAD_PER_CONNECTION
                         | MHD_USE_INTERNAL_POLLING_THREAD | MHD_USE_ERROR_LOG
                         | MHD_USE_AUTO,
@@ -382,13 +626,16 @@ testMultithreadedGet (void)
   curl_easy_setopt (c, CURLOPT_PORT, (long) port);
   curl_easy_setopt (c, CURLOPT_WRITEFUNCTION, &copyBuffer);
   curl_easy_setopt (c, CURLOPT_WRITEDATA, &cbc);
+  curl_easy_setopt (c, CURLOPT_HEADERFUNCTION, &check_header);
+  curl_easy_setopt (c, CURLOPT_HEADERDATA, &cbc);
   curl_easy_setopt (c, CURLOPT_FAILONERROR, 1L);
-  curl_easy_setopt (c, CURLOPT_TIMEOUT, 150L);
+  curl_easy_setopt (c, CURLOPT_TIMEOUT, (long) MHD_TEST_TIMEOUTS_VAL);
   if (oneone)
-    curl_easy_setopt (c, CURLOPT_HTTP_VERSION, CURL_HTTP_VERSION_1_1);
+    curl_easy_setopt (c, CURLOPT_HTTP_VERSION, (long) CURL_HTTP_VERSION_1_1);
   else
-    curl_easy_setopt (c, CURLOPT_HTTP_VERSION, CURL_HTTP_VERSION_1_0);
-  curl_easy_setopt (c, CURLOPT_CONNECTTIMEOUT, 150L);
+    curl_easy_setopt (c, CURLOPT_HTTP_VERSION, (long) CURL_HTTP_VERSION_1_0);
+  curl_easy_setopt (c, CURLOPT_CONNECTTIMEOUT,
+                    (long) MHD_TEST_TIMEOUTS_VAL);
   /* NOTE: use of CONNECTTIMEOUT without also
      setting NOSIGNAL results in really weird
      crashes on my system! */
@@ -409,7 +656,7 @@ testMultithreadedGet (void)
     return 64;
   if (0 != check_read_data (cbc.buf, cbc.pos))
     return 128;
-  return 0;
+  return check_headers (&cbc);
 }
 
 
@@ -426,14 +673,14 @@ testMultithreadedPoolGet (void)
     port = 0;
   else
   {
-    port = 1202;
+    port = 1602;
     if (oneone)
       port += 10;
+    if (use_chunked)
+      port += 50;
   }
 
-  cbc.buf = (char *) readbuf;
-  cbc.size = sizeof(readbuf);
-  cbc.pos = 0;
+  init_cbc (&cbc);
   d = MHD_start_daemon (MHD_USE_INTERNAL_POLLING_THREAD | MHD_USE_ERROR_LOG
                         | MHD_USE_AUTO,
                         port, NULL, NULL, &ahc_cont, NULL,
@@ -456,13 +703,16 @@ testMultithreadedPoolGet (void)
   curl_easy_setopt (c, CURLOPT_PORT, (long) port);
   curl_easy_setopt (c, CURLOPT_WRITEFUNCTION, &copyBuffer);
   curl_easy_setopt (c, CURLOPT_WRITEDATA, &cbc);
+  curl_easy_setopt (c, CURLOPT_HEADERFUNCTION, &check_header);
+  curl_easy_setopt (c, CURLOPT_HEADERDATA, &cbc);
   curl_easy_setopt (c, CURLOPT_FAILONERROR, 1L);
-  curl_easy_setopt (c, CURLOPT_TIMEOUT, 150L);
+  curl_easy_setopt (c, CURLOPT_TIMEOUT, (long) MHD_TEST_TIMEOUTS_VAL);
   if (oneone)
-    curl_easy_setopt (c, CURLOPT_HTTP_VERSION, CURL_HTTP_VERSION_1_1);
+    curl_easy_setopt (c, CURLOPT_HTTP_VERSION, (long) CURL_HTTP_VERSION_1_1);
   else
-    curl_easy_setopt (c, CURLOPT_HTTP_VERSION, CURL_HTTP_VERSION_1_0);
-  curl_easy_setopt (c, CURLOPT_CONNECTTIMEOUT, 150L);
+    curl_easy_setopt (c, CURLOPT_HTTP_VERSION, (long) CURL_HTTP_VERSION_1_0);
+  curl_easy_setopt (c, CURLOPT_CONNECTTIMEOUT,
+                    (long) MHD_TEST_TIMEOUTS_VAL);
   /* NOTE: use of CONNECTTIMEOUT without also
      setting NOSIGNAL results in really weird
      crashes on my system!*/
@@ -483,7 +733,7 @@ testMultithreadedPoolGet (void)
     return 64;
   if (0 != check_read_data (cbc.buf, cbc.pos))
     return 128;
-  return 0;
+  return check_headers (&cbc);
 }
 
 
@@ -514,15 +764,15 @@ testExternalGet (int thread_unsafe)
     port = 0;
   else
   {
-    port = 1203;
+    port = 1603;
     if (oneone)
       port += 10;
+    if (use_chunked)
+      port += 50;
   }
 
   multi = NULL;
-  cbc.buf = (char *) readbuf;
-  cbc.size = sizeof(readbuf);
-  cbc.pos = 0;
+  init_cbc (&cbc);
   d = MHD_start_daemon (MHD_USE_ERROR_LOG
                         | (thread_unsafe ? MHD_USE_NO_THREAD_SAFETY : 0),
                         port, NULL, NULL, &ahc_cont, NULL,
@@ -545,13 +795,16 @@ testExternalGet (int thread_unsafe)
   curl_easy_setopt (c, CURLOPT_PORT, (long) port);
   curl_easy_setopt (c, CURLOPT_WRITEFUNCTION, &copyBuffer);
   curl_easy_setopt (c, CURLOPT_WRITEDATA, &cbc);
+  curl_easy_setopt (c, CURLOPT_HEADERFUNCTION, &check_header);
+  curl_easy_setopt (c, CURLOPT_HEADERDATA, &cbc);
   curl_easy_setopt (c, CURLOPT_FAILONERROR, 1L);
   if (oneone)
-    curl_easy_setopt (c, CURLOPT_HTTP_VERSION, CURL_HTTP_VERSION_1_1);
+    curl_easy_setopt (c, CURLOPT_HTTP_VERSION, (long) CURL_HTTP_VERSION_1_1);
   else
-    curl_easy_setopt (c, CURLOPT_HTTP_VERSION, CURL_HTTP_VERSION_1_0);
-  curl_easy_setopt (c, CURLOPT_TIMEOUT, 150L);
-  curl_easy_setopt (c, CURLOPT_CONNECTTIMEOUT, 150L);
+    curl_easy_setopt (c, CURLOPT_HTTP_VERSION, (long) CURL_HTTP_VERSION_1_0);
+  curl_easy_setopt (c, CURLOPT_TIMEOUT, (long) MHD_TEST_TIMEOUTS_VAL);
+  curl_easy_setopt (c, CURLOPT_CONNECTTIMEOUT,
+                    (long) MHD_TEST_TIMEOUTS_VAL);
   /* NOTE: use of CONNECTTIMEOUT without also
      setting NOSIGNAL results in really weird
      crashes on my system! */
@@ -575,7 +828,8 @@ testExternalGet (int thread_unsafe)
     return 1024;
   }
   start = time (NULL);
-  while ((time (NULL) - start < 5) && (multi != NULL))
+  while ((time (NULL) - start < (time_t) MHD_TEST_TIMEOUTS_VAL) &&
+         (multi != NULL))
   {
     maxsock = MHD_INVALID_SOCKET;
     maxposixs = -1;
@@ -659,18 +913,24 @@ testExternalGet (int thread_unsafe)
     }
     MHD_run (d);
   }
-  if (multi != NULL)
+  if (NULL != multi)
   {
+    /* The transfer has not finished in time: the reply is incomplete even if
+       all the data has been received (a chunked message ends only with
+       the empty line after the trailer section, RFC 9112, Section 7.1) */
     curl_multi_remove_handle (multi, c);
     curl_easy_cleanup (c);
     curl_multi_cleanup (multi);
+    MHD_stop_daemon (d);
+    fprintf (stderr, "The request has not been completed in time.\n");
+    return 33554432;
   }
   MHD_stop_daemon (d);
   if (cbc.pos != TESTSTR_SIZE)
     return 8192;
   if (0 != check_read_data (cbc.buf, cbc.pos))
     return 16384;
-  return 0;
+  return check_headers (&cbc);
 }
 
 
@@ -692,9 +952,7 @@ testUnknownPortGet (void)
   addr.sin_port = 0;
   addr.sin_addr.s_addr = INADDR_ANY;
 
-  cbc.buf = (char *) readbuf;
-  cbc.size = sizeof(readbuf);
-  cbc.pos = 0;
+  init_cbc (&cbc);
   d = MHD_start_daemon (MHD_USE_INTERNAL_POLLING_THREAD | MHD_USE_ERROR_LOG,
                         0, NULL, NULL, &ahc_cont, NULL,
                         MHD_OPTION_SOCK_ADDR, &addr,
@@ -733,13 +991,16 @@ testUnknownPortGet (void)
   curl_easy_setopt (c, CURLOPT_URL, buf);
   curl_easy_setopt (c, CURLOPT_WRITEFUNCTION, &copyBuffer);
   curl_easy_setopt (c, CURLOPT_WRITEDATA, &cbc);
+  curl_easy_setopt (c, CURLOPT_HEADERFUNCTION, &check_header);
+  curl_easy_setopt (c, CURLOPT_HEADERDATA, &cbc);
   curl_easy_setopt (c, CURLOPT_FAILONERROR, 1L);
-  curl_easy_setopt (c, CURLOPT_TIMEOUT, 150L);
-  curl_easy_setopt (c, CURLOPT_CONNECTTIMEOUT, 150L);
+  curl_easy_setopt (c, CURLOPT_TIMEOUT, (long) MHD_TEST_TIMEOUTS_VAL);
+  curl_easy_setopt (c, CURLOPT_CONNECTTIMEOUT,
+                    (long) MHD_TEST_TIMEOUTS_VAL);
   if (oneone)
-    curl_easy_setopt (c, CURLOPT_HTTP_VERSION, CURL_HTTP_VERSION_1_1);
+    curl_easy_setopt (c, CURLOPT_HTTP_VERSION, (long) CURL_HTTP_VERSION_1_1);
   else
-    curl_easy_setopt (c, CURLOPT_HTTP_VERSION, CURL_HTTP_VERSION_1_0);
+    curl_easy_setopt (c, CURLOPT_HTTP_VERSION, (long) CURL_HTTP_VERSION_1_0);
   /* NOTE: use of CONNECTTIMEOUT without also
      setting NOSIGNAL results in really weird
      crashes on my system! */
@@ -760,7 +1021,184 @@ testUnknownPortGet (void)
     return 1048576;
   if (0 != check_read_data (cbc.buf, cbc.pos))
     return 2097152;
-  return 0;
+  return check_headers (&cbc);
+}
+
+
+/**
+ * Check that a small connection memory pool does not limit the size of
+ * the reply: get a reply much larger than the pool.
+ */
+static unsigned int
+testSmallPoolGet (void)
+{
+  struct MHD_Daemon *d;
+  CURL *c;
+  struct CBC cbc;
+  CURLcode errornum;
+  uint16_t port;
+
+  if (MHD_NO != MHD_is_feature_supported (MHD_FEATURE_AUTODETECT_BIND_PORT))
+    port = 0;
+  else
+  {
+    port = 1604;
+    if (oneone)
+      port += 10;
+    if (use_chunked)
+      port += 50;
+  }
+
+  init_cbc (&cbc);
+  d = MHD_start_daemon (MHD_USE_INTERNAL_POLLING_THREAD | MHD_USE_ERROR_LOG,
+                        port, NULL, NULL, &ahc_ncont, NULL,
+                        MHD_OPTION_CONNECTION_MEMORY_LIMIT,
+                        (size_t) SMALL_POOL_SIZE,
+                        MHD_OPTION_END);
+  if (d == NULL)
+    return 8388608;
+  if (0 == port)
+  {
+    const union MHD_DaemonInfo *dinfo;
+    dinfo = MHD_get_daemon_info (d, MHD_DAEMON_INFO_BIND_PORT);
+    if ((NULL == dinfo) || (0 == dinfo->port) )
+    {
+      MHD_stop_daemon (d); return 32;
+    }
+    port = dinfo->port;
+  }
+  c = curl_easy_init ();
+  curl_easy_setopt (c, CURLOPT_URL, "http://127.0.0.1/");
+  curl_easy_setopt (c, CURLOPT_PORT, (long) port);
+  curl_easy_setopt (c, CURLOPT_WRITEFUNCTION, &copyBuffer);
+  curl_easy_setopt (c, CURLOPT_WRITEDATA, &cbc);
+  curl_easy_setopt (c, CURLOPT_HEADERFUNCTION, &check_header);
+  curl_easy_setopt (c, CURLOPT_HEADERDATA, &cbc);
+  curl_easy_setopt (c, CURLOPT_FAILONERROR, 1L);
+  curl_easy_setopt (c, CURLOPT_TIMEOUT, (long) MHD_TEST_TIMEOUTS_VAL);
+  curl_easy_setopt (c, CURLOPT_CONNECTTIMEOUT,
+                    (long) MHD_TEST_TIMEOUTS_VAL);
+  curl_easy_setopt (c, CURLOPT_HTTP_VERSION,
+                    (long) (oneone ?
+                            CURL_HTTP_VERSION_1_1 : CURL_HTTP_VERSION_1_0));
+  curl_easy_setopt (c, CURLOPT_NOSIGNAL, 1L);
+  curl_easy_setopt (c, CURLOPT_PROXY, "");
+  if (CURLE_OK != (errornum = curl_easy_perform (c)))
+  {
+    fprintf (stderr,
+             "curl_easy_perform failed with the small pool: `%s'\n",
+             curl_easy_strerror (errornum));
+    curl_easy_cleanup (c);
+    MHD_stop_daemon (d);
+    return 8388608;
+  }
+  curl_easy_cleanup (c);
+  MHD_stop_daemon (d);
+  if (cbc.pos != TESTSTR_SIZE)
+    return 8388608;
+  if (0 != check_read_data (cbc.buf, cbc.pos))
+    return 8388608;
+  return check_headers (&cbc);
+}
+
+
+/**
+ * Get several replies with the same response object.
+ */
+static unsigned int
+testSharedGet (void)
+{
+  struct MHD_Daemon *d;
+  CURL *c;
+  struct CBC cbc;
+  CURLcode errornum;
+  uint16_t port;
+  unsigned int i;
+  unsigned int result = 0;
+
+  if (MHD_NO != MHD_is_feature_supported (MHD_FEATURE_AUTODETECT_BIND_PORT))
+    port = 0;
+  else
+  {
+    port = 1605;
+    if (oneone)
+      port += 10;
+    if (use_chunked)
+      port += 50;
+  }
+
+  ncont_freed = 0;
+  shared_response = make_ncont_response ();
+  d = MHD_start_daemon (MHD_USE_INTERNAL_POLLING_THREAD | MHD_USE_ERROR_LOG,
+                        port, NULL, NULL, &ahc_shared, NULL, MHD_OPTION_END);
+  if (d == NULL)
+  {
+    MHD_destroy_response (shared_response);
+    return 16777216;
+  }
+  if (0 == port)
+  {
+    const union MHD_DaemonInfo *dinfo;
+    dinfo = MHD_get_daemon_info (d, MHD_DAEMON_INFO_BIND_PORT);
+    if ((NULL == dinfo) || (0 == dinfo->port) )
+    {
+      MHD_stop_daemon (d);
+      MHD_destroy_response (shared_response);
+      return 32;
+    }
+    port = dinfo->port;
+  }
+  c = curl_easy_init ();
+  curl_easy_setopt (c, CURLOPT_URL, "http://127.0.0.1/");
+  curl_easy_setopt (c, CURLOPT_PORT, (long) port);
+  curl_easy_setopt (c, CURLOPT_WRITEFUNCTION, &copyBuffer);
+  curl_easy_setopt (c, CURLOPT_WRITEDATA, &cbc);
+  curl_easy_setopt (c, CURLOPT_HEADERFUNCTION, &check_header);
+  curl_easy_setopt (c, CURLOPT_HEADERDATA, &cbc);
+  curl_easy_setopt (c, CURLOPT_FAILONERROR, 1L);
+  curl_easy_setopt (c, CURLOPT_TIMEOUT, (long) MHD_TEST_TIMEOUTS_VAL);
+  curl_easy_setopt (c, CURLOPT_CONNECTTIMEOUT,
+                    (long) MHD_TEST_TIMEOUTS_VAL);
+  curl_easy_setopt (c, CURLOPT_HTTP_VERSION,
+                    (long) (oneone ?
+                            CURL_HTTP_VERSION_1_1 : CURL_HTTP_VERSION_1_0));
+  curl_easy_setopt (c, CURLOPT_NOSIGNAL, 1L);
+  curl_easy_setopt (c, CURLOPT_PROXY, "");
+  for (i = 0; (0 == result) && (i < SHARED_REPLIES); ++i)
+  {
+    init_cbc (&cbc);
+    if (CURLE_OK != (errornum = curl_easy_perform (c)))
+    {
+      fprintf (stderr,
+               "curl_easy_perform failed: `%s'\n",
+               curl_easy_strerror (errornum));
+      result = 16777216;
+    }
+    else if ((cbc.pos != TESTSTR_SIZE) ||
+             (0 != check_read_data (cbc.buf, cbc.pos)))
+    {
+      fprintf (stderr, "Wrong data in the reply %u\n", i + 1);
+      result = 16777216;
+    }
+    else
+      result = check_headers (&cbc);
+  }
+  curl_easy_cleanup (c);
+  MHD_stop_daemon (d);
+  if (0 != ncont_freed)
+  {
+    fprintf (stderr, "The response data was freed while still in use\n");
+    result = 16777216;
+  }
+  MHD_destroy_response (shared_response);
+  shared_response = NULL;
+  if ((0 == result) && (1 != ncont_freed))
+  {
+    fprintf (stderr, "Expected one cleanup of the response data, got %u\n",
+             ncont_freed);
+    result = 16777216;
+  }
+  return result;
 }
 
 
@@ -770,9 +1208,10 @@ main (int argc, char *const *argv)
   unsigned int errorCount = 0;
   (void) argc;   /* Unused. Silent compiler warning. */
 
-  if ((NULL == argv) || (0 == argv[0]))
+  if ((NULL == argv) || (NULL == argv[0]))
     return 99;
   oneone = has_in_name (argv[0], "11");
+  use_chunked = has_in_name (argv[0], "_chunked");
 
   if (0 != curl_global_init (CURL_GLOBAL_WIN32))
     return 2;
@@ -784,6 +1223,8 @@ main (int argc, char *const *argv)
     errorCount += testMultithreadedPoolGet ();
     errorCount += testUnknownPortGet ();
     errorCount += testExternalGet (0);
+    errorCount += testSmallPoolGet ();
+    errorCount += testSharedGet ();
   }
   errorCount += testExternalGet (! 0);
   if (errorCount != 0)

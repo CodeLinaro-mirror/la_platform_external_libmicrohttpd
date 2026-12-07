@@ -88,6 +88,7 @@ check_PROGRAMS = \
   test_head \
   test_head10 \
   test_get_iovec \
+  test_get_iovec_chunked \
   test_get_sendfile \
   test_get_close \
   test_get_close10 \
@@ -113,6 +114,7 @@ check_PROGRAMS = \
   test_large_put \
   test_get11 \
   test_get_iovec11 \
+  test_get_iovec11_chunked \
   test_get_sendfile11 \
   test_patch11 \
   test_put11 \
@@ -410,6 +412,9 @@ test_digestauth2_oldapi1_bind_uri_SOURCES = \
 test_get_iovec_SOURCES = \
   test_get_iovec.c mhd_has_in_name.h
 
+test_get_iovec_chunked_SOURCES = \
+  test_get_iovec.c mhd_has_in_name.h
+
 test_get_sendfile_SOURCES = \
   test_get_sendfile.c mhd_has_in_name.h
 
@@ -562,6 +567,9 @@ test_get11_SOURCES = \
   test_get.c mhd_has_in_name.h mhd_has_param.h
 
 test_get_iovec11_SOURCES = \
+  test_get_iovec.c mhd_has_in_name.h
+
+test_get_iovec11_chunked_SOURCES = \
   test_get_iovec.c mhd_has_in_name.h
 
 test_get_sendfile11_SOURCES = \
