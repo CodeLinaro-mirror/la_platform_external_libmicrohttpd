@@ -1475,6 +1475,31 @@ connection_close_error (struct MHD_Connection *connection,
 
 
 /**
+ * Set up the copy of the iovec array of the response for tracking of its
+ * transmission in @a c->rp.resp_iov.
+ *
+ * @param c the connection with the iovec response
+ * @return true on success, false if not enough memory
+ */
+static bool
+connection_init_resp_iov (struct MHD_Connection *c)
+{
+  const struct MHD_Response *const response = c->rp.response;
+  const size_t copy_size = response->data_iovcnt * sizeof(MHD_iovec_);
+
+  mhd_assert (NULL != response->data_iov);
+  mhd_assert (NULL == c->rp.resp_iov.iov);
+  c->rp.resp_iov.iov = MHD_connection_alloc_memory_ (c, copy_size);
+  if (NULL == c->rp.resp_iov.iov)
+    return false;
+  memcpy (c->rp.resp_iov.iov, response->data_iov, copy_size);
+  c->rp.resp_iov.cnt = response->data_iovcnt;
+  c->rp.resp_iov.sent = 0;
+  return true;
+}
+
+
+/**
  * Prepare the response buffer of this connection for
  * sending.  Assumes that the response mutex is
  * already held.  If the transmission is complete,
@@ -1502,14 +1527,9 @@ try_ready_normal_body (struct MHD_Connection *connection)
     return MHD_YES;  /* 0-byte response is always ready */
   if (NULL != response->data_iov)
   {
-    size_t copy_size;
-
     if (NULL != connection->rp.resp_iov.iov)
       return MHD_YES;
-    copy_size = response->data_iovcnt * sizeof(MHD_iovec_);
-    connection->rp.resp_iov.iov = MHD_connection_alloc_memory_ (connection,
-                                                                copy_size);
-    if (NULL == connection->rp.resp_iov.iov)
+    if (! connection_init_resp_iov (connection))
     {
       MHD_mutex_unlock_chk_ (&response->mutex);
       /* not enough memory */
@@ -1517,11 +1537,6 @@ try_ready_normal_body (struct MHD_Connection *connection)
                               _ ("Closing connection (out of memory)."));
       return MHD_NO;
     }
-    memcpy (connection->rp.resp_iov.iov,
-            response->data_iov,
-            copy_size);
-    connection->rp.resp_iov.cnt = response->data_iovcnt;
-    connection->rp.resp_iov.sent = 0;
     return MHD_YES;
   }
   if (NULL == response->crc)
