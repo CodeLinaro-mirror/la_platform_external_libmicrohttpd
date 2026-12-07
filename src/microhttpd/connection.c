@@ -1510,7 +1510,32 @@ static void
 unlock_response_if_lockable (struct MHD_Response *response)
 {
   if (NULL != response->crc)
+  {
+    mhd_assert (response->mutex_locked_dbg);
+#ifndef NDEBUG
+    response->mutex_locked_dbg = false;
+#endif /* ! NDEBUG */
     MHD_mutex_unlock_chk_ (&response->mutex);
+  }
+}
+
+
+/**
+ * Lock the response mutex for the preparation of the reply body.
+ * Must be called only for responses with the content reader callback.
+ *
+ * @param response the response to lock
+ */
+static void
+lock_lockable_response (struct MHD_Response *response)
+{
+  (void) response; /* Mute compiler warning if not used */
+  mhd_assert (NULL != response->crc);
+  MHD_mutex_lock_chk_ (&response->mutex);
+  mhd_assert (! response->mutex_locked_dbg);
+#ifndef NDEBUG
+  response->mutex_locked_dbg = true;
+#endif /* ! NDEBUG */
 }
 
 
@@ -7286,10 +7311,8 @@ MHD_connection_handle_write (struct MHD_Connection *connection)
     {
       uint64_t data_write_offset;
 
-#if defined(MHD_USE_POSIX_THREADS) || defined(MHD_USE_W32_THREADS)
       if (NULL != response->crc)
-        MHD_mutex_lock_chk_ (&response->mutex);
-#endif
+        lock_lockable_response (response);
       if (MHD_NO == try_ready_normal_body (connection))
       {
         /* mutex was already unlocked by try_ready_normal_body */
@@ -7331,10 +7354,7 @@ MHD_connection_handle_write (struct MHD_Connection *connection)
                                       - rp.response->data_start]);
 #endif
       }
-#if defined(MHD_USE_POSIX_THREADS) || defined(MHD_USE_W32_THREADS)
-      if (NULL != response->crc)
-        MHD_mutex_unlock_chk_ (&response->mutex);
-#endif
+      unlock_response_if_lockable (response);
       if (ret < 0)
       {
         if (MHD_ERR_AGAIN_ == ret)
@@ -7935,16 +7955,11 @@ MHD_connection_handle_idle (struct MHD_Connection *connection)
     case MHD_CONNECTION_NORMAL_BODY_UNREADY:
       mhd_assert (connection->rp.props.send_reply_body);
       mhd_assert (! connection->rp.props.chunked);
-#if defined(MHD_USE_POSIX_THREADS) || defined(MHD_USE_W32_THREADS)
       if (NULL != connection->rp.response->crc)
-        MHD_mutex_lock_chk_ (&connection->rp.response->mutex);
-#endif
+        lock_lockable_response (connection->rp.response);
       if (0 == connection->rp.response->total_size)
       {
-#if defined(MHD_USE_POSIX_THREADS) || defined(MHD_USE_W32_THREADS)
-        if (NULL != connection->rp.response->crc)
-          MHD_mutex_unlock_chk_ (&connection->rp.response->mutex);
-#endif
+        unlock_response_if_lockable (connection->rp.response);
         if (connection->rp.props.chunked)
           connection->state = MHD_CONNECTION_CHUNKED_BODY_SENT;
         else
@@ -7953,10 +7968,7 @@ MHD_connection_handle_idle (struct MHD_Connection *connection)
       }
       if (MHD_NO != try_ready_normal_body (connection))
       {
-#if defined(MHD_USE_POSIX_THREADS) || defined(MHD_USE_W32_THREADS)
-        if (NULL != connection->rp.response->crc)
-          MHD_mutex_unlock_chk_ (&connection->rp.response->mutex);
-#endif
+        unlock_response_if_lockable (connection->rp.response);
         connection->state = MHD_CONNECTION_NORMAL_BODY_READY;
         /* Buffering for flushable socket was already enabled*/
 
@@ -7973,18 +7985,13 @@ MHD_connection_handle_idle (struct MHD_Connection *connection)
     case MHD_CONNECTION_CHUNKED_BODY_UNREADY:
       mhd_assert (connection->rp.props.send_reply_body);
       mhd_assert (connection->rp.props.chunked);
-#if defined(MHD_USE_POSIX_THREADS) || defined(MHD_USE_W32_THREADS)
       if (NULL != connection->rp.response->crc)
-        MHD_mutex_lock_chk_ (&connection->rp.response->mutex);
-#endif
+        lock_lockable_response (connection->rp.response);
       if ( (0 == connection->rp.response->total_size) ||
            (connection->rp.rsp_write_position ==
             connection->rp.response->total_size) )
       {
-#if defined(MHD_USE_POSIX_THREADS) || defined(MHD_USE_W32_THREADS)
-        if (NULL != connection->rp.response->crc)
-          MHD_mutex_unlock_chk_ (&connection->rp.response->mutex);
-#endif
+        unlock_response_if_lockable (connection->rp.response);
         connection->state = MHD_CONNECTION_CHUNKED_BODY_SENT;
         continue;
       }
@@ -7993,10 +8000,7 @@ MHD_connection_handle_idle (struct MHD_Connection *connection)
         bool finished;
         if (MHD_NO != try_ready_chunked_body (connection, &finished))
         {
-#if defined(MHD_USE_POSIX_THREADS) || defined(MHD_USE_W32_THREADS)
-          if (NULL != connection->rp.response->crc)
-            MHD_mutex_unlock_chk_ (&connection->rp.response->mutex);
-#endif
+          unlock_response_if_lockable (connection->rp.response);
           connection->state = finished ? MHD_CONNECTION_CHUNKED_BODY_SENT :
                               MHD_CONNECTION_CHUNKED_BODY_READY;
           continue;

@@ -2345,6 +2345,7 @@ MHD_destroy_response (struct MHD_Response *response)
 #if defined(MHD_USE_POSIX_THREADS) || defined(MHD_USE_W32_THREADS)
   MHD_mutex_lock_chk_ (&response->mutex);
 #endif
+  mhd_assert (! response->mutex_locked_dbg);
   if (0 != --(response->reference_count))
   {
 #if defined(MHD_USE_POSIX_THREADS) || defined(MHD_USE_W32_THREADS)

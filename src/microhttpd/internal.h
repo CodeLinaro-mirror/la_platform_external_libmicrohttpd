@@ -535,6 +535,14 @@ struct MHD_Response
   MHD_mutex_ mutex;
 #endif
 
+#ifndef NDEBUG
+  /**
+   * Set while @e mutex is locked for the preparation of the reply body.
+   * Available in debug builds only.
+   */
+  bool mutex_locked_dbg;
+#endif /* ! NDEBUG */
+
   /**
    * The size of the response body as declared at creation.
    * Remains #MHD_SIZE_UNKNOWN if the size was not specified.
