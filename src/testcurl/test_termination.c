@@ -98,15 +98,80 @@ write_data (void *ptr, size_t size, size_t nmemb, void *stream)
 }
 
 
+static void
+test_global_init (void)
+{
+  if (0 != curl_global_init (CURL_GLOBAL_WIN32))
+  {
+    fprintf (stderr, "curl_global_init() failed.\n");
+    fflush (stderr);
+    exit (99);
+  }
+}
+
+
+static void
+test_global_cleanup (void)
+{
+  curl_global_cleanup ();
+}
+
+
+/**
+ * Perform the request to the daemon.
+ * @param port the port of the daemon
+ * @return zero on success, 1 if the request failed,
+ *         99 if libcurl failed
+ */
+static int
+perform_request (uint16_t port)
+{
+  char url[255];
+  CURL *curl;
+  CURLcode success;
+  int result;
+
+  curl = curl_easy_init ();
+  if (NULL == curl)
+  {
+    fprintf (stderr, "curl_easy_init() failed.\n");
+    return 99;
+  }
+  /* curl_easy_setopt(curl, CURLOPT_POST, 1L); */
+  snprintf (url,
+            sizeof (url),
+            "http://127.0.0.1:%u",
+            (unsigned int) port);
+  curl_easy_setopt (curl, CURLOPT_URL, url);
+  curl_easy_setopt (curl, CURLOPT_WRITEFUNCTION, write_data);
+  curl_easy_setopt (curl, CURLOPT_PROXY, "");
+
+  success = curl_easy_perform (curl);
+  if (CURLE_OK != success)
+  {
+    fprintf (stderr, "CURL Error");
+    result = 1;
+  }
+  else
+  {
+    /* CPU used to go crazy here */
+    (void) sleep (1);
+    result = 0;
+  }
+
+  curl_easy_cleanup (curl);
+  return result;
+}
+
+
 int
 main (void)
 {
   struct MHD_Daemon *daemon;
   uint16_t port;
-  char url[255];
-  CURL *curl;
-  CURLcode success;
+  int result;
 
+  test_global_init ();
   if (MHD_NO != MHD_is_feature_supported (MHD_FEATURE_AUTODETECT_BIND_PORT))
     port = 0;
   else
@@ -123,7 +188,8 @@ main (void)
   if (daemon == NULL)
   {
     fprintf (stderr, "Daemon cannot be started!");
-    exit (1);
+    test_global_cleanup ();
+    return 1;
   }
   if (0 == port)
   {
@@ -131,32 +197,16 @@ main (void)
     dinfo = MHD_get_daemon_info (daemon, MHD_DAEMON_INFO_BIND_PORT);
     if ((NULL == dinfo) || (0 == dinfo->port) )
     {
-      MHD_stop_daemon (daemon); return 32;
+      MHD_stop_daemon (daemon);
+      test_global_cleanup ();
+      return 32;
     }
     port = dinfo->port;
   }
 
-  curl = curl_easy_init ();
-  /* curl_easy_setopt(curl, CURLOPT_POST, 1L); */
-  snprintf (url,
-            sizeof (url),
-            "http://127.0.0.1:%u",
-            (unsigned int) port);
-  curl_easy_setopt (curl, CURLOPT_URL, url);
-  curl_easy_setopt (curl, CURLOPT_WRITEFUNCTION, write_data);
-  curl_easy_setopt (curl, CURLOPT_PROXY, "");
+  result = perform_request (port);
 
-  success = curl_easy_perform (curl);
-  if (success != 0)
-  {
-    fprintf (stderr, "CURL Error");
-    exit (1);
-  }
-  /* CPU used to go crazy here */
-  (void) sleep (1);
-
-  curl_easy_cleanup (curl);
   MHD_stop_daemon (daemon);
-
-  return 0;
+  test_global_cleanup ();
+  return result;
 }

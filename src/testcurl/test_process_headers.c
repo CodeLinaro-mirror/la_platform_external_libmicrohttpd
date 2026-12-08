@@ -563,6 +563,25 @@ testExternalGet (void)
 }
 
 
+static void
+test_global_init (void)
+{
+  if (0 != curl_global_init (CURL_GLOBAL_WIN32))
+  {
+    fprintf (stderr, "curl_global_init() failed.\n");
+    fflush (stderr);
+    exit (99);
+  }
+}
+
+
+static void
+test_global_cleanup (void)
+{
+  curl_global_cleanup ();
+}
+
+
 int
 main (int argc, char *const *argv)
 {
@@ -572,6 +591,7 @@ main (int argc, char *const *argv)
   if ((NULL == argv) || (0 == argv[0]))
     return 99;
   oneone = has_in_name (argv[0], "11");
+  test_global_init ();
   if (MHD_YES == MHD_is_feature_supported (MHD_FEATURE_THREADS))
   {
     errorCount += testInternalGet ();
@@ -581,6 +601,6 @@ main (int argc, char *const *argv)
   errorCount += testExternalGet ();
   if (errorCount != 0)
     fprintf (stderr, "Error (code: %u)\n", errorCount);
-  curl_global_cleanup ();
+  test_global_cleanup ();
   return (0 == errorCount) ? 0 : 1;       /* 0 == pass */
 }
