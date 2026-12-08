@@ -112,8 +112,12 @@ struct CBC
   /* The value of "Content-Length", -1 if the header has not been received,
      -2 if the header is invalid or repeated */
   long length;
-  /* The number of the received test footers */
+  /* The number of the test footers in the header section */
+  unsigned int footers_in_headers;
+  /* The number of the test footers in the trailer section */
   unsigned int footers;
+  /* The number of the test footers with a wrong value */
+  unsigned int bad_footers;
 };
 
 
@@ -203,14 +207,23 @@ check_header (char *ptr, size_t size, size_t nmemb, void *ctx)
 
   if ((2 == len) && ('\r' == ptr[0]) && ('\n' == ptr[1]))
     cbc->headers_complete = 1;
-  else if (cbc->headers_complete)
-  { /* The trailer section */
-    /* The field name is case-insensitive, the value must be exact */
-    if ((sizeof(footer_name) - 1 + sizeof(footer_value) - 1 == len) &&
-        starts_caseless (ptr, len, footer_name, sizeof(footer_name) - 1) &&
-        (0 == memcmp (ptr + sizeof(footer_name) - 1, footer_value,
-                      sizeof(footer_value) - 1)))
+  else if (starts_caseless (ptr, len, footer_name, sizeof(footer_name) - 1))
+  {
+    if (! cbc->headers_complete)
+      ++cbc->footers_in_headers;
+    else
+    {
       ++cbc->footers;
+      /* The field name is case-insensitive, the value must be exact */
+      if ((sizeof(footer_name) - 1 + sizeof(footer_value) - 1 != len) ||
+          (0 != memcmp (ptr + sizeof(footer_name) - 1, footer_value,
+                        sizeof(footer_value) - 1)))
+        ++cbc->bad_footers;
+    }
+  }
+  else if (cbc->headers_complete)
+  {
+    /* Other fields of the trailer section are not checked */
   }
   else if (starts_caseless (ptr, len, te_name, sizeof(te_name) - 1))
   {
@@ -259,6 +272,10 @@ check_headers (const struct CBC *cbc)
   else if (length != cbc->length)
     fprintf (stderr, "Expected Content-Length %ld, got %ld\n",
              length, cbc->length);
+  else if (0 != cbc->footers_in_headers)
+    fprintf (stderr, "The test footer was sent in the header section\n");
+  else if (0 != cbc->bad_footers)
+    fprintf (stderr, "The test footer was sent with a wrong value\n");
   else if (footers != cbc->footers)
     fprintf (stderr, "Expected %u test footers, got %u\n",
              footers, cbc->footers);
