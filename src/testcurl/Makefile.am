@@ -627,27 +627,59 @@ test_timeout_SOURCES = \
 
 test_toolarge_method_SOURCES = \
   test_toolarge.c mhd_has_in_name.h mhd_has_param.h
+test_toolarge_method_CFLAGS = \
+  $(AM_CFLAGS) $(PTHREAD_CFLAGS)
+test_toolarge_method_LDADD = \
+  $(PTHREAD_LIBS) $(LDADD)
 
 test_toolarge_url_SOURCES = \
   test_toolarge.c mhd_has_in_name.h mhd_has_param.h
+test_toolarge_url_CFLAGS = \
+  $(AM_CFLAGS) $(PTHREAD_CFLAGS)
+test_toolarge_url_LDADD = \
+  $(PTHREAD_LIBS) $(LDADD)
 
 test_toolarge_request_header_name_SOURCES = \
   test_toolarge.c mhd_has_in_name.h mhd_has_param.h
+test_toolarge_request_header_name_CFLAGS = \
+  $(AM_CFLAGS) $(PTHREAD_CFLAGS)
+test_toolarge_request_header_name_LDADD = \
+  $(PTHREAD_LIBS) $(LDADD)
 
 test_toolarge_request_header_value_SOURCES = \
   test_toolarge.c mhd_has_in_name.h mhd_has_param.h
+test_toolarge_request_header_value_CFLAGS = \
+  $(AM_CFLAGS) $(PTHREAD_CFLAGS)
+test_toolarge_request_header_value_LDADD = \
+  $(PTHREAD_LIBS) $(LDADD)
 
 test_toolarge_request_headers_SOURCES = \
   test_toolarge.c mhd_has_in_name.h mhd_has_param.h
+test_toolarge_request_headers_CFLAGS = \
+  $(AM_CFLAGS) $(PTHREAD_CFLAGS)
+test_toolarge_request_headers_LDADD = \
+  $(PTHREAD_LIBS) $(LDADD)
 
 test_toolarge_reply_header_name_SOURCES = \
   test_toolarge.c mhd_has_in_name.h mhd_has_param.h
+test_toolarge_reply_header_name_CFLAGS = \
+  $(AM_CFLAGS) $(PTHREAD_CFLAGS)
+test_toolarge_reply_header_name_LDADD = \
+  $(PTHREAD_LIBS) $(LDADD)
 
 test_toolarge_reply_header_value_SOURCES = \
   test_toolarge.c mhd_has_in_name.h mhd_has_param.h
+test_toolarge_reply_header_value_CFLAGS = \
+  $(AM_CFLAGS) $(PTHREAD_CFLAGS)
+test_toolarge_reply_header_value_LDADD = \
+  $(PTHREAD_LIBS) $(LDADD)
 
 test_toolarge_reply_headers_SOURCES = \
   test_toolarge.c mhd_has_in_name.h mhd_has_param.h
+test_toolarge_reply_headers_CFLAGS = \
+  $(AM_CFLAGS) $(PTHREAD_CFLAGS)
+test_toolarge_reply_headers_LDADD = \
+  $(PTHREAD_LIBS) $(LDADD)
 
 test_tricky_url_SOURCES = \
   test_tricky.c mhd_has_in_name.h mhd_has_param.h

@@ -20,7 +20,7 @@
 */
 /**
  * @file test_toolarge.c
- * @brief  Testcase for handling of data larger then buffers.
+ * @brief  Testcase for handling of data larger than buffers.
  * @details Testcases for handling of various situations when data cannot fit
  *          the buffers. Address sanitizers and debug asserts should increase
  *          the number of problems detected by this test (detect actual
@@ -46,6 +46,9 @@
 #include "mhd_has_in_name.h"
 #include "mhd_has_param.h"
 #include "mhd_sockets.h" /* only macros used */
+#ifdef HAVE_POSIX_THREADS
+#include <pthread.h>
+#endif /* HAVE_POSIX_THREADS */
 
 /* Turn any MHD_PANIC() or failing mhd_assert() reached from this
    test into a marked, classifiable test error (TESTING.md, P5). */
@@ -1371,6 +1374,114 @@ testMultithreadedPoolGet (enum testMhdPollType pollType)
 }
 
 
+#ifdef HAVE_POSIX_THREADS
+/* The watchdog terminates the test if the test thread is blocked forever.
+   For example, a response mutex left locked blocks MHD_run_from_select()
+   when the mutex is locked again in the same thread.
+   The watchdog is used whenever POSIX threads are available, whatever
+   threads MHD uses. */
+
+/* The watchdog timeout, in seconds */
+#define WATCHDOG_TIMEOUT (TIMEOUTS_VAL * 12)
+
+static pthread_mutex_t watchdog_mutex;
+static int watchdog_stop;
+static int watchdog_started;
+static pthread_t watchdog_tid;
+
+
+/**
+ * Pause the calling thread for 100 milliseconds or less, if interrupted.
+ */
+static void
+sleep_100ms (void)
+{
+#if defined(_WIN32)
+  Sleep (100);
+#elif defined(HAVE_NANOSLEEP)
+  struct timespec ts;
+  ts.tv_sec = 0;
+  ts.tv_nsec = 100000000L;
+  (void) nanosleep (&ts, NULL);
+#elif defined(HAVE_USLEEP)
+  usleep (100000); /* The return value could be void */
+#else
+  struct timeval tv;
+  tv.tv_sec = 0;
+  tv.tv_usec = 100000;
+  (void) select (0, NULL, NULL, NULL, &tv);
+#endif
+}
+
+
+static void *
+thread_watchdog (void *param)
+{
+  unsigned int steps;
+
+  (void) param; /* Unused. Silent compiler warning. */
+  for (steps = 0; steps < (unsigned int) WATCHDOG_TIMEOUT * 10U; ++steps)
+  {
+    int stop;
+
+    sleep_100ms ();
+    pthread_mutex_lock (&watchdog_mutex);
+    stop = watchdog_stop;
+    pthread_mutex_unlock (&watchdog_mutex);
+    if (stop)
+      return NULL;
+  }
+  fprintf (stderr, "The test has not finished in %u seconds.\n",
+           (unsigned int) WATCHDOG_TIMEOUT);
+  fflush (stderr);
+  _exit (16);
+  return NULL;
+}
+
+
+static void
+start_watchdog (void)
+{
+  if (0 != pthread_mutex_init (&watchdog_mutex, NULL))
+  {
+    fprintf (stderr, "Failed to initialise the watchdog mutex, "
+             "continuing without the watchdog.\n");
+    return;
+  }
+  if (0 != pthread_create (&watchdog_tid, NULL, &thread_watchdog, NULL))
+  {
+    fprintf (stderr, "Failed to start the watchdog, continuing without it.\n");
+    (void) pthread_mutex_destroy (&watchdog_mutex);
+    return;
+  }
+  watchdog_started = 1;
+}
+
+
+static void
+stop_watchdog (void)
+{
+  if (! watchdog_started)
+    return;
+  pthread_mutex_lock (&watchdog_mutex);
+  watchdog_stop = 1;
+  pthread_mutex_unlock (&watchdog_mutex);
+  if (0 != pthread_join (watchdog_tid, NULL))
+  {
+    fprintf (stderr, "Failed to stop the watchdog.\n");
+    return; /* The watchdog thread may still use the mutex */
+  }
+  if (0 != pthread_mutex_destroy (&watchdog_mutex))
+    fprintf (stderr, "Failed to destroy the watchdog mutex.\n");
+}
+
+
+#else  /* ! HAVE_POSIX_THREADS */
+#define start_watchdog() ((void) 0)
+#define stop_watchdog() ((void) 0)
+#endif /* ! HAVE_POSIX_THREADS */
+
+
 int
 main (int argc, char *const *argv)
 {
@@ -1403,6 +1514,7 @@ main (int argc, char *const *argv)
                has_param (argc, argv, "--silent"));
 
   test_global_init ();
+  start_watchdog ();
 
   /* Could be set to non-zero value to enforce using specific port
    * in the test */
@@ -1481,6 +1593,7 @@ main (int argc, char *const *argv)
   else if (verbose)
     printf ("All tests passed.\n");
 
+  stop_watchdog ();
   test_global_cleanup ();
 
   return (errorCount == 0) ? 0 : 1;       /* 0 == pass */
