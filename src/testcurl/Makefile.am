@@ -282,6 +282,10 @@ test_suspend_resume_thread_LDADD = \
 
 test_callback_SOURCES = \
   test_callback.c
+test_callback_CFLAGS = \
+  $(AM_CFLAGS) $(PTHREAD_CFLAGS)
+test_callback_LDADD = \
+  $(PTHREAD_LIBS) $(LDADD)
 
 perf_get_SOURCES = \
   perf_get.c \
