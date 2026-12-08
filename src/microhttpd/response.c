@@ -1332,6 +1332,7 @@ MHD_create_response_from_fd_at_offset64 (uint64_t size,
                                          uint64_t offset)
 {
   struct MHD_Response *response;
+  size_t block_size;
 
 #if ! defined(HAVE___LSEEKI64) && ! defined(HAVE_LSEEK64)
   if ( (sizeof(uint64_t) > sizeof(off_t)) &&
@@ -1345,8 +1346,14 @@ MHD_create_response_from_fd_at_offset64 (uint64_t size,
        ((int64_t) (size + offset) < 0) )
     return NULL;
 
+  /* The read buffer is never used for more than the size of the response */
+  if (MHD_FILE_READ_BLOCK_SIZE > size)
+    block_size = (0 != size) ? (size_t) size : 1;
+  else
+    block_size = MHD_FILE_READ_BLOCK_SIZE;
+
   response = MHD_create_response_from_callback (size,
-                                                MHD_FILE_READ_BLOCK_SIZE,
+                                                block_size,
                                                 &file_reader,
                                                 NULL,
                                                 &free_callback);
