@@ -228,24 +228,6 @@ int main(void)
         )
       done
       CFLAGS="$mhd_find_cc_Wwarn_save_CFLAGS"
-      AS_VAR_IF([mhd_cv_cc_flag_Wwarn], ["unknown"],
-        [
-          _AS_ECHO_LOG([No suitable flags detected. Check whether default flags are correct.])
-          AC_LINK_IFELSE([AC_LANG_SOURCE([[
-int main(void)
-{
-  return 0;
-}
-            ]])],
-            [:],
-            [ [#] Compile and link fails (or warns) with default flags
-              AC_MSG_WARN([Compiler warns (or fails) with default flags!])
-              AC_MSG_WARN([Check whether compiler and compiler flags are correct.])
-            ]
-          )
-        ]
-      )
-      CFLAGS="$mhd_find_cc_Wwarn_save_CFLAGS"
       AS_UNSET([mhd_find_cc_Wwarn_save_CFLAGS])
       ac_c_werror_flag="$mhd_check_cc_flagwarn_save_c_werror_flag"
       AS_UNSET([mhd_check_cc_flagwarn_save_c_werror_flag])
@@ -255,7 +237,33 @@ int main(void)
     [AC_MSG_RESULT([none needed])],
     [AC_MSG_RESULT([$mhd_cv_cc_flag_Wwarn])])
   AS_VAR_IF([mhd_cv_cc_flag_Wwarn], ["unknown"],
-    [AC_MSG_WARN([Unable to find compiler flags to warn on unsupported -W options. Final compiler options may be suboptimal.])],
+    [
+      AC_MSG_WARN([Unable to find compiler flags to warn on unsupported -W options. Final compiler options may be suboptimal.])
+      AC_CACHE_CHECK([whether $[]CC links a trivial program without warnings],
+        [mhd_cv_cc_trivial_warnless],
+        [
+          mhd_check_cc_flagwarn_save_c_werror_flag="$ac_c_werror_flag"
+          ac_c_werror_flag=yes
+          AC_LINK_IFELSE([AC_LANG_SOURCE([[
+int main(void)
+{
+  return 0;
+}
+            ]])],
+            [mhd_cv_cc_trivial_warnless="yes"],
+            [mhd_cv_cc_trivial_warnless="no"]
+          )
+          ac_c_werror_flag="$mhd_check_cc_flagwarn_save_c_werror_flag"
+          AS_UNSET([mhd_check_cc_flagwarn_save_c_werror_flag])
+        ]
+      )
+      AS_VAR_IF([mhd_cv_cc_trivial_warnless], ["no"],
+        [ [#] Compile and link fails (or warns) with default flags
+          AC_MSG_WARN([Compiler warns (or fails) with default flags!])
+          AC_MSG_WARN([Check whether compiler and compiler flags are correct.])
+        ]
+      )
+    ],
     [mhd_xFLAGS_WARN_UNKN_OPTION="${mhd_cv_cc_flag_Wwarn}"]
   )
 ])
