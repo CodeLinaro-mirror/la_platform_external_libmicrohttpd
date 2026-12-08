@@ -109,6 +109,10 @@ check_PROGRAMS = \
   test_toolarge_reply_header_name \
   test_toolarge_reply_header_value \
   test_toolarge_reply_headers \
+  test_toolarge_method_iov \
+  test_toolarge_method_chunked \
+  test_toolarge_method_iov_chunked \
+  test_toolarge_method_crc_chunked \
   test_tricky_url \
   test_tricky_header2 \
   test_large_put \
@@ -679,6 +683,34 @@ test_toolarge_reply_headers_SOURCES = \
 test_toolarge_reply_headers_CFLAGS = \
   $(AM_CFLAGS) $(PTHREAD_CFLAGS)
 test_toolarge_reply_headers_LDADD = \
+  $(PTHREAD_LIBS) $(LDADD)
+
+test_toolarge_method_iov_SOURCES = \
+  test_toolarge.c mhd_has_in_name.h mhd_has_param.h
+test_toolarge_method_iov_CFLAGS = \
+  $(AM_CFLAGS) $(PTHREAD_CFLAGS)
+test_toolarge_method_iov_LDADD = \
+  $(PTHREAD_LIBS) $(LDADD)
+
+test_toolarge_method_chunked_SOURCES = \
+  test_toolarge.c mhd_has_in_name.h mhd_has_param.h
+test_toolarge_method_chunked_CFLAGS = \
+  $(AM_CFLAGS) $(PTHREAD_CFLAGS)
+test_toolarge_method_chunked_LDADD = \
+  $(PTHREAD_LIBS) $(LDADD)
+
+test_toolarge_method_iov_chunked_SOURCES = \
+  test_toolarge.c mhd_has_in_name.h mhd_has_param.h
+test_toolarge_method_iov_chunked_CFLAGS = \
+  $(AM_CFLAGS) $(PTHREAD_CFLAGS)
+test_toolarge_method_iov_chunked_LDADD = \
+  $(PTHREAD_LIBS) $(LDADD)
+
+test_toolarge_method_crc_chunked_SOURCES = \
+  test_toolarge.c mhd_has_in_name.h mhd_has_param.h
+test_toolarge_method_crc_chunked_CFLAGS = \
+  $(AM_CFLAGS) $(PTHREAD_CFLAGS)
+test_toolarge_method_crc_chunked_LDADD = \
   $(PTHREAD_LIBS) $(LDADD)
 
 test_tricky_url_SOURCES = \

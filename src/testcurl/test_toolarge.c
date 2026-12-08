@@ -32,6 +32,9 @@
  *          are checked to ensure that the shortage of memory is handled
  *          correctly at all stages in all code paths.  Each size is checked
  *          once, each request uses a new connection.
+ *          The variants with the reply body from an iovec array, from
+ *          a callback or with the chunked encoding check the shortage of
+ *          memory when the reply body is prepared after the reply header.
  * @author Karlson2k (Evgeny Grin)
  * @author Christian Grothoff
  */
@@ -214,6 +217,15 @@ _mhdErrorExit_func (const char *errDesc, const char *funcName, int lineNum)
 /* The range checked below a successful size found downwards, in bytes */
 #define BELOW_CHECK_SIZE 64
 
+/* The reply body of the variants with the body prepared after the header */
+#define RP_BODY_DATA "0123456789abcdef"
+
+/* The number of the iovec elements: one element per byte of the body */
+#define RP_IOV_COUNT (sizeof(RP_BODY_DATA) - 1)
+
+/* The reply header line of the chunked encoding, in lowercase */
+#define TE_CHUNKED_LINE "transfer-encoding: chunked\r\n"
+
 /* Global parameters */
 static int verbose;                 /**< Be verbose */
 static int oneone;                  /**< If false use HTTP/1.0 for requests*/
@@ -226,18 +238,36 @@ static int large_req_headers; /**< Large request headers */
 static int large_rsp_header_name; /**< Large response single header name */
 static int large_rsp_header_value; /**< Large response single header value */
 static int large_rsp_headers; /**< Large response headers */
+static int rsp_iov;           /**< Reply body from an iovec array */
+static int rsp_crc;           /**< Reply body from a callback */
+static int rsp_chunked;       /**< The chunked encoding set for the reply */
+static int late_rsp_body;     /**< Reply body prepared after the header */
 static int response_timeout_val = TIMEOUTS_VAL;
 
 /* Current test parameters */
 /* * Moved to local variables * */
 
 /* Static helper variables */
-/* * None for this test * */
+/* The number of the requests failed after their responses were queued */
+static unsigned int reply_failures;
+/* The size of the largest request served successfully, in bytes */
+static size_t largest_served_request;
+
+#ifdef HAVE_POSIX_THREADS
+/* The lock of the data shared with the access handler, which may run in
+   a thread of the daemon */
+static pthread_mutex_t shared_lock;
+#endif /* HAVE_POSIX_THREADS */
 
 static void
 test_global_init (void)
 {
   libcurl_errbuf[0] = 0;
+
+#ifdef HAVE_POSIX_THREADS
+  if (0 != pthread_mutex_init (&shared_lock, NULL))
+    externalErrorExitDesc ("pthread_mutex_init() failed");
+#endif /* HAVE_POSIX_THREADS */
 
   if (0 != curl_global_init (CURL_GLOBAL_WIN32))
     externalErrorExit ();
@@ -248,6 +278,37 @@ static void
 test_global_cleanup (void)
 {
   curl_global_cleanup ();
+
+#ifdef HAVE_POSIX_THREADS
+  if (0 != pthread_mutex_destroy (&shared_lock))
+    externalErrorExitDesc ("pthread_mutex_destroy() failed");
+#endif /* HAVE_POSIX_THREADS */
+}
+
+
+/**
+ * Lock the data shared with the access handler
+ */
+static void
+lock_shared (void)
+{
+#ifdef HAVE_POSIX_THREADS
+  if (0 != pthread_mutex_lock (&shared_lock))
+    externalErrorExitDesc ("pthread_mutex_lock() failed");
+#endif /* HAVE_POSIX_THREADS */
+}
+
+
+/**
+ * Unlock the data shared with the access handler
+ */
+static void
+unlock_shared (void)
+{
+#ifdef HAVE_POSIX_THREADS
+  if (0 != pthread_mutex_unlock (&shared_lock))
+    externalErrorExitDesc ("pthread_mutex_unlock() failed");
+#endif /* HAVE_POSIX_THREADS */
 }
 
 
@@ -257,7 +318,35 @@ struct headers_check_result
   size_t large_header_name_size;
   size_t large_header_value_size;
   int large_header_valid;
+  int te_chunked; /**< Set if "Transfer-Encoding: chunked" is received */
+  int headers_complete; /**< Set if the header section is received */
 };
+
+
+/**
+ * Compare the start of the header line with the lowercase text,
+ * ignoring the case of the line.
+ * @return non-zero if the line starts with the text
+ */
+static int
+starts_caseless (const char *line, size_t len, const char *text,
+                 size_t text_len)
+{
+  size_t i;
+
+  if (len < text_len)
+    return 0;
+  for (i = 0; i < text_len; ++i)
+  {
+    char c = line[i];
+    if (('A' <= c) && ('Z' >= c))
+      c = (char) (c - 'A' + 'a');
+    if (text[i] != c)
+      return 0;
+  }
+  return 1;
+}
+
 
 static size_t
 lcurl_hdr_callback (char *buffer, size_t size, size_t nitems,
@@ -267,8 +356,15 @@ lcurl_hdr_callback (char *buffer, size_t size, size_t nitems,
   struct headers_check_result *check_res =
     (struct headers_check_result *) userdata;
 
-  if ((6 == data_size) && (0 == memcmp (N1_HEADER_CRLF, buffer, 6)))
+  if ((2 == data_size) && ('\r' == buffer[0]) && ('\n' == buffer[1]))
+    check_res->headers_complete = 1;
+  else if ((6 == data_size) && (0 == memcmp (N1_HEADER_CRLF, buffer, 6)))
     check_res->num_n1_headers++;
+  /* The whole line, the field name and the coding are case-insensitive */
+  else if ((sizeof(TE_CHUNKED_LINE) - 1 == data_size) &&
+           starts_caseless (buffer, data_size, TE_CHUNKED_LINE,
+                            sizeof(TE_CHUNKED_LINE) - 1))
+    check_res->te_chunked = 1;
   else if ((5 <= data_size) && ('0' == buffer[0]))
   {
     const char *const col_ptr = (const char *) memchr (buffer, ':',
@@ -442,7 +538,66 @@ struct ahc_cls_type
   struct mhd_header_checker_param header_check_param;
   const char *volatile rq_method;
   const char *volatile rq_url;
+  /* Set when the response has been queued, used with the shared lock */
+  int rp_queued;
 };
+
+
+static ssize_t
+crcReader (void *cls, uint64_t pos, char *buf, size_t max)
+{
+  const struct ahc_cls_type *const param = (const struct ahc_cls_type *) cls;
+  size_t len;
+
+  if (param->rp_data_size <= pos)
+    return MHD_CONTENT_READER_END_OF_STREAM;
+  len = param->rp_data_size - (size_t) pos;
+  if (max < len)
+    len = max;
+  memcpy (buf, param->rp_data + (size_t) pos, len);
+  return (ssize_t) len;
+}
+
+
+static struct MHD_Response *
+createTestResponse (struct ahc_cls_type *param)
+{
+  struct MHD_Response *response;
+
+  if (rsp_iov)
+  {
+    struct MHD_IoVec iov[RP_IOV_COUNT];
+    size_t i;
+
+    if (RP_IOV_COUNT < param->rp_data_size)
+      externalErrorExitDesc ("Too large reply body for the iovec array");
+    for (i = 0; i < param->rp_data_size; i++)
+    {
+      iov[i].iov_base = param->rp_data + i;
+      iov[i].iov_len = 1;
+    }
+    response = MHD_create_response_from_iovec (iov,
+                                               (unsigned int)
+                                               param->rp_data_size,
+                                               NULL, NULL);
+  }
+  else if (rsp_crc)
+    response = MHD_create_response_from_callback (param->rp_data_size,
+                                                  param->rp_data_size,
+                                                  &crcReader, param, NULL);
+  else
+    response =
+      MHD_create_response_from_buffer_copy (param->rp_data_size,
+                                            (const void *) param->rp_data);
+  if (NULL == response)
+    mhdErrorExitDesc ("Failed to create response");
+  if (rsp_chunked &&
+      (MHD_YES != MHD_add_response_header (response,
+                                           MHD_HTTP_HEADER_TRANSFER_ENCODING,
+                                           "chunked")))
+    mhdErrorExitDesc ("Cannot add the chunked encoding header");
+  return response;
+}
 
 
 static enum MHD_Result
@@ -493,11 +648,7 @@ ahcCheck (void *cls,
                                        &param->header_check_param))
     mhdErrorExitDesc ("Wrong number of headers in the request");
 
-  response =
-    MHD_create_response_from_buffer_copy (param->rp_data_size,
-                                          (const void *) param->rp_data);
-  if (NULL == response)
-    mhdErrorExitDesc ("Failed to create response");
+  response = createTestResponse (param);
 
   for (i = 0; i < param->rp_num_n1_hdrs; i++)
     if (MHD_YES != MHD_add_response_header (response,
@@ -540,6 +691,9 @@ ahcCheck (void *cls,
   MHD_destroy_response (response);
   if (MHD_YES != ret)
     mhdErrorExitDesc ("Failed to queue response");
+  lock_shared ();
+  param->rp_queued = 1;
+  unlock_shared ();
 
   return ret;
 }
@@ -713,6 +867,9 @@ struct curlQueryParams
 
   /* Response HTTP code, zero if no response */
   volatile int responseCode;
+
+  /* The size of the sent request, in bytes */
+  size_t requestSize;
 };
 
 
@@ -730,6 +887,7 @@ doCurlQueryInThread (struct MHD_Daemon *d,
   CURLcode errornum;
   int use_external_poll;
   long resp_code;
+  long req_size;
 
   dinfo = MHD_get_daemon_info (d, MHD_DAEMON_INFO_FLAGS);
   if (NULL == dinfo)
@@ -762,6 +920,10 @@ doCurlQueryInThread (struct MHD_Daemon *d,
 
   if (CURLE_OK != curl_easy_getinfo (c, CURLINFO_RESPONSE_CODE, &resp_code))
     libcurlErrorExitDesc ("curl_easy_getinfo() failed");
+  if ((CURLE_OK != curl_easy_getinfo (c, CURLINFO_REQUEST_SIZE, &req_size)) ||
+      (0 > req_size))
+    libcurlErrorExitDesc ("curl_easy_getinfo() failed");
+  p->requestSize = (size_t) req_size;
 
   p->responseCode = (int) resp_code;
   if ((CURLE_OK == errornum) && (200 != resp_code))
@@ -774,8 +936,12 @@ doCurlQueryInThread (struct MHD_Daemon *d,
 
   if (CURLE_OK != errornum)
   {
+    /* The reply with the body prepared after the header may fail after
+       the header has been sent */
+    const int body_failed = late_rsp_body && (200 == resp_code);
     if ((CURLE_GOT_NOTHING != errornum) && (CURLE_RECV_ERROR != errornum)
-        && (CURLE_HTTP_RETURNED_ERROR != errornum))
+        && (CURLE_HTTP_RETURNED_ERROR != errornum)
+        && ! (body_failed && (CURLE_PARTIAL_FILE == errornum)))
     {
       if (CURLE_OPERATION_TIMEDOUT == errornum)
         mhdErrorExitDesc ("Request was aborted due to timeout");
@@ -784,20 +950,26 @@ doCurlQueryInThread (struct MHD_Daemon *d,
       mhdErrorExitDesc ("Request failed due to unexpected error");
     }
     p->queryError = 1;
-    switch (resp_code)
+    if ((dcbp.pos > expected_data_size) ||
+        (0 != memcmp (expected_data, dcbp.buf, dcbp.pos)))
+      mhdErrorExitDesc ("libcurl reports wrong part of MHD reply body data");
+    if (! body_failed)
     {
-    case 0: /* No parsed response */
-    case 413: /* "Content Too Large" */
-    case 414: /* "URI Too Long" */
-    case 431: /* "Request Header Fields Too Large" */
-    case 501: /* "Not Implemented" */
-      /* Expected error codes */
-      break;
-    default:
-      fprintf (stderr,
-               "Got reply with unexpected status code: %ld\n",
-               resp_code);
-      mhdErrorExit ();
+      switch (resp_code)
+      {
+      case 0: /* No parsed response */
+      case 413: /* "Content Too Large" */
+      case 414: /* "URI Too Long" */
+      case 431: /* "Request Header Fields Too Large" */
+      case 501: /* "Not Implemented" */
+        /* Expected error codes */
+        break;
+      default:
+        fprintf (stderr,
+                 "Got reply with unexpected status code: %ld\n",
+                 resp_code);
+        mhdErrorExit ();
+      }
     }
   }
   else
@@ -858,6 +1030,9 @@ doTestQuery (struct test_ctx *ctx, size_t n)
   ahc_param->rp_large_hdr_name_size = 0;
   ahc_param->rp_large_hdr_value_size = 0;
   ahc_param->rp_num_n1_hdrs = 0;
+  lock_shared ();
+  ahc_param->rp_queued = 0;
+  unlock_shared ();
   curl_headers = NULL;
 
   if (large_req_method)
@@ -933,6 +1108,21 @@ doTestQuery (struct test_ctx *ctx, size_t n)
   failed = doCurlQueryInThread (ctx->d, qParam, &rp_check,
                                 ahc_param->rp_data,
                                 ahc_param->rp_data_size);
+  if (! failed)
+  {
+    if (largest_served_request < qParam->requestSize)
+      largest_served_request = qParam->requestSize;
+  }
+  else
+  {
+    int rp_queued;
+
+    lock_shared ();
+    rp_queued = ahc_param->rp_queued;
+    unlock_shared ();
+    if (rp_queued)
+      reply_failures++;
+  }
   qParam->headers = NULL;
   if (NULL != curl_headers)
     curl_slist_free_all (curl_headers);
@@ -941,7 +1131,8 @@ doTestQuery (struct test_ctx *ctx, size_t n)
   {
     const int expected_code = large_req_method ? 501 : 414;
     if (failed && (0 != qParam->responseCode) &&
-        (expected_code != qParam->responseCode))
+        (expected_code != qParam->responseCode) &&
+        ! (late_rsp_body && (200 == qParam->responseCode)))
     {
       fprintf (stderr,
                "Got reply with status code %d, "
@@ -963,7 +1154,8 @@ doTestQuery (struct test_ctx *ctx, size_t n)
     const size_t name_size = large_req_header_name ? n : 1;
     const size_t value_size = large_req_header_name ? 1 : n;
     if (failed && (0 != qParam->responseCode) &&
-        (431 != qParam->responseCode))
+        (431 != qParam->responseCode) &&
+        ! (late_rsp_body && (200 == qParam->responseCode)))
     {
       fprintf (stderr,
                "Got reply with status code %d, while code 431 "
@@ -991,7 +1183,8 @@ doTestQuery (struct test_ctx *ctx, size_t n)
   else if (large_req_headers)
   {
     if (failed && (0 != qParam->responseCode) &&
-        (431 != qParam->responseCode))
+        (431 != qParam->responseCode) &&
+        ! (late_rsp_body && (200 == qParam->responseCode)))
     {
       fprintf (stderr,
                "Got reply with status code %d, while code 431 "
@@ -1013,12 +1206,11 @@ doTestQuery (struct test_ctx *ctx, size_t n)
   else if (large_rsp_header_name || large_rsp_header_value)
   {
     (void) qParam->responseCode; /* TODO: check for the right response code */
-    if (failed)
-    {
-      if (0 != rp_check.large_header_name_size)
-        mhdErrorExitDesc ("Detected unexpected large reply header");
-    }
-    else
+    /* The reply with the body prepared after the header may fail after
+       the header has been sent (with the status 200), then the received
+       header must be valid */
+    if ((! failed) ||
+        (late_rsp_body && (0 != rp_check.large_header_name_size)))
     {
       if (ahc_param->rp_large_hdr_name_size !=
           rp_check.large_header_name_size)
@@ -1029,6 +1221,8 @@ doTestQuery (struct test_ctx *ctx, size_t n)
       if (0 == rp_check.large_header_valid)
         mhdErrorExitDesc ("Detected wrong large reply header");
     }
+    else if (0 != rp_check.large_header_name_size)
+      mhdErrorExitDesc ("Detected unexpected large reply header");
     if (0 != rq_check->num_n1_headers)
       mhdErrorExitDesc ("Detected unexpected request headers");
     if (0 != rq_check->large_header_name_size)
@@ -1053,6 +1247,14 @@ doTestQuery (struct test_ctx *ctx, size_t n)
     if (0 != rp_check.large_header_name_size)
       mhdErrorExitDesc ("Detected unexpected large reply header");
   }
+  /* The encoding of the reply is checked also if the reply with the body
+     prepared after the header has failed after the header has been sent.
+     The error replies of MHD are not checked. */
+  if (((! failed) ||
+       (late_rsp_body && (200 == qParam->responseCode) &&
+        rp_check.headers_complete)) &&
+      ((0 != rsp_chunked) != (0 != rp_check.te_chunked)))
+    mhdErrorExitDesc ("Wrong use of the chunked encoding in the reply");
   return failed;
 }
 
@@ -1072,7 +1274,7 @@ doTestQuery (struct test_ctx *ctx, size_t n)
  * (it is checked as any other successful reply).
  *
  * Wrong handling of the memory shortage usually does not change the reply,
- * the errors are detected mainly by the asserts and the sanitizers.
+ * the errors are detected mainly by the asserts and the sanitisers.
  * @param ctx the test context
  * @param unit the size of one unit of the tested element, in bytes
  * @return zero on success, non-zero if any error is detected
@@ -1166,8 +1368,16 @@ performTestQueries (struct MHD_Daemon *d, uint16_t d_port,
 
   qParam.queryPort = d_port;
   qParam.headers = NULL;
-  ahc_param->rp_data = "~";
-  ahc_param->rp_data_size = 1;
+  if (late_rsp_body)
+  {
+    ahc_param->rp_data = RP_BODY_DATA;
+    ahc_param->rp_data_size = sizeof(RP_BODY_DATA) - 1;
+  }
+  else
+  {
+    ahc_param->rp_data = "~";
+    ahc_param->rp_data_size = 1;
+  }
 
   if (large_req_headers || large_rsp_headers)
     ret = testSizes (&ctx, strlen (N1_HEADER_CRLF));
@@ -1253,6 +1463,12 @@ startTestMhdDaemon (enum testMhdThreadsType thrType,
       *pport += 8;
     if (! oneone)
       *pport += 16;
+    if (rsp_iov)
+      *pport += 32;
+    if (rsp_crc)
+      *pport += 64;
+    if (rsp_chunked)
+      *pport += 128;
   }
 
   if (testMhdThreadExternal == thrType)
@@ -1509,6 +1725,12 @@ main (int argc, char *const *argv)
       + large_req_header_value + large_req_headers + large_rsp_header_name
       + large_rsp_header_value + large_rsp_headers != 1)
     return 99;
+  rsp_iov = has_in_name (argv[0], "_iov") ? 1 : 0;
+  rsp_crc = has_in_name (argv[0], "_crc") ? 1 : 0;
+  rsp_chunked = has_in_name (argv[0], "_chunked") ? 1 : 0;
+  if (rsp_iov && rsp_crc)
+    return 99;
+  late_rsp_body = rsp_iov || rsp_crc || rsp_chunked;
   verbose = ! (has_param (argc, argv, "-q") ||
                has_param (argc, argv, "--quiet") ||
                has_param (argc, argv, "-s") ||
@@ -1591,11 +1813,25 @@ main (int argc, char *const *argv)
     fprintf (stderr,
              "Error (code: %u)\n",
              errorCount);
+  else if (late_rsp_body && (0 == reply_failures))
+    fprintf (stderr,
+             "SKIPPED: this test checks the handling of a lack of memory "
+             "while a reply is being prepared, but every request that was "
+             "too large was refused before a reply was started (requests "
+             "of up to %lu bytes were served fine with the %lu-byte "
+             "connection unified (metadata + data) memory limit); "
+             "this is not an error.\n",
+             (unsigned long) largest_served_request,
+             (unsigned long) BUFFER_SIZE);
   else if (verbose)
     printf ("All tests passed.\n");
 
   stop_watchdog ();
   test_global_cleanup ();
 
-  return (errorCount == 0) ? 0 : 1;       /* 0 == pass */
+  if (0 != errorCount)
+    return 1;
+  if (late_rsp_body && (0 == reply_failures))
+    return 77;  /* Skipped */
+  return 0;     /* 0 == pass */
 }

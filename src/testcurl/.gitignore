@@ -149,6 +149,10 @@ core
 /test_toolarge_reply_header_name
 /test_toolarge_reply_header_value
 /test_toolarge_reply_headers
+/test_toolarge_method_iov
+/test_toolarge_method_chunked
+/test_toolarge_method_iov_chunked
+/test_toolarge_method_crc_chunked
 /test_tricky_url
 /test_tricky_header2
 /test_digestauth_concurrent
