@@ -271,7 +271,8 @@ lcurl_hdr_callback (char *buffer, size_t size, size_t nitems,
     check_res->num_n1_headers++;
   else if ((5 <= data_size) && ('0' == buffer[0]))
   {
-    const char *const col_ptr = memchr (buffer, ':', data_size);
+    const char *const col_ptr = (const char *) memchr (buffer, ':',
+                                                       data_size);
     if (0 != check_res->large_header_value_size)
       mhdErrorExitDesc ("Expected only one large header, " \
                         "but found two large headers in the reply");
@@ -332,7 +333,7 @@ struct lcurl_data_cb_param
 static size_t
 copyBuffer (void *ptr, size_t size, size_t nmemb, void *ctx)
 {
-  struct lcurl_data_cb_param *cbc = ctx;
+  struct lcurl_data_cb_param *cbc = (struct lcurl_data_cb_param *) ctx;
 
   if (cbc->pos + size * nmemb > cbc->size)
     externalErrorExit ();  /* overflow */
@@ -511,10 +512,10 @@ ahcCheck (void *cls,
     const size_t large_hdr_value_size = param->rp_large_hdr_value_size;
     char *large_hrd_value;
 
-    large_hrd_name = malloc (large_hdr_name_size + 1);
+    large_hrd_name = (char *) malloc (large_hdr_name_size + 1);
     if (NULL == large_hrd_name)
       externalErrorExit ();
-    large_hrd_value = malloc (large_hdr_value_size + 1);
+    large_hrd_value = (char *) malloc (large_hdr_value_size + 1);
     if (NULL == large_hrd_value)
       externalErrorExit ();
     large_hrd_name[0] = '0'; /* Name starts with zero for unique identification */
@@ -744,7 +745,7 @@ doCurlQueryInThread (struct MHD_Daemon *d,
 
   /* Test must not fail due to test's internal buffer shortage */
   dcbp.size = TEST_FAIL_SIZE * 2 + 1;
-  dcbp.buf = malloc (dcbp.size);
+  dcbp.buf = (char *) malloc (dcbp.size);
   if (NULL == dcbp.buf)
     externalErrorExit ();
   dcbp.pos = 0;
@@ -1489,7 +1490,7 @@ main (int argc, char *const *argv)
   unsigned int test_result = 0;
   verbose = 0;
 
-  if ((NULL == argv) || (0 == argv[0]))
+  if ((NULL == argv) || (NULL == argv[0]))
     return 99;
   oneone = ! has_in_name (argv[0], "10");
   large_req_method = has_in_name (argv[0], "_method") ? 1 : 0;
