@@ -191,8 +191,11 @@ if ENABLE_DAUTH
 if ENABLE_MD5
 THREAD_ONLY_TESTS += \
   test_digestauth \
-  test_digestauth_with_arguments \
+  test_digestauth_with_arguments
+if HAVE_POSIX_THREADS
+THREAD_ONLY_TESTS += \
   test_digestauth_concurrent
+endif
 endif
 if ENABLE_SHA256
 THREAD_ONLY_TESTS += \

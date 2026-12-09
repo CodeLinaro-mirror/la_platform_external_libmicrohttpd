@@ -36,9 +36,12 @@ endif
 
 if !HAVE_GNUTLS_MTHREAD_BROKEN
 HTTPS_PARALLEL_TESTS = \
-    test_https_time_out \
+    test_https_time_out
+if HAVE_POSIX_THREADS
+HTTPS_PARALLEL_TESTS += \
     test_https_get_parallel \
     test_https_get_parallel_threads
+endif
 endif
 
 THREAD_ONLY_TESTS = \
