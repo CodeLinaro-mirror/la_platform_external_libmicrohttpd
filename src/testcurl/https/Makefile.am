@@ -5,6 +5,16 @@ SUBDIRS = .
 
 @HEAVY_TESTS_NOTPARALLEL@
 
+# The tests may use POSIX threads even if the library does not use them.
+# The compiler cannot be set for a single program, so all the tests in
+# this directory use the compiler found for POSIX threads.
+if HAVE_POSIX_THREADS
+TESTS_CC = $(PTHREAD_CC)
+else
+TESTS_CC = @CC@
+endif
+CC = $(TESTS_CC)
+
 AM_CPPFLAGS = \
   -I$(top_srcdir)/src/include \
   -I$(top_srcdir)/src/microhttpd \
