@@ -1278,6 +1278,7 @@ AS_CASE([[$with_threads]],
 AX_PTHREAD(
   [
     mhd_have_posix_threads='yes'
+    AC_DEFINE([[HAVE_POSIX_THREADS]],[[1]],[Define to 1 if POSIX threads are available.])
     AC_DEFINE([[HAVE_PTHREAD_H]],[[1]],[Define to 1 if you have the <pthread.h> header file.])
     CFLAGS="${CFLAGS_ac} ${PTHREAD_CFLAGS} ${user_CFLAGS}"
     MHD_CHECK_FUNC([pthread_sigmask],
