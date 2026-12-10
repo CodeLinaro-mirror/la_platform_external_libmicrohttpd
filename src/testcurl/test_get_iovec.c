@@ -76,7 +76,7 @@
 /* The timeout of a test request, in seconds.
    Could be increased to facilitate debugging */
 #ifndef MHD_TEST_TIMEOUTS_VAL
-#define MHD_TEST_TIMEOUTS_VAL 5
+#define MHD_TEST_TIMEOUTS_VAL 10
 #endif /* ! MHD_TEST_TIMEOUTS_VAL */
 
 /* The number of replies with the same response object */
@@ -85,6 +85,23 @@
 /* The footer of the replies, sent only with the chunked encoding */
 #define TEST_FOOTER_NAME "X-Test-Footer"
 #define TEST_FOOTER_VALUE "done"
+
+/* The number of elements of the reply with many elements.
+   The number is much larger than the limit of elements for a single
+   vector send call on any known platform. */
+#define MANY_IOVCNT (256U * 1024U)
+
+/* The data of every element of the reply with many elements:
+   all elements point to the same memory */
+static const char many_elem[] = "01234";
+#define MANY_ELEM_LEN (sizeof(many_elem) - 1)
+#define MANY_SIZE     ((size_t) MANY_IOVCNT * MANY_ELEM_LEN)
+
+/* The connection memory pool size for the reply with many elements.
+   The elements of the reply may be tracked in the connection memory pool,
+   the pool must be large enough for all of them. */
+#define MANY_POOL_SIZE \
+        ((size_t) MANY_IOVCNT * sizeof(struct MHD_IoVec) + 64 * 1024)
 
 static int oneone;
 
@@ -248,17 +265,19 @@ check_header (char *ptr, size_t size, size_t nmemb, void *ctx)
 
 /**
  * Check the reply headers and footers.
+ * @param cbc the received reply
+ * @param size the expected size of the reply body
  * @return zero on success, 4194304 otherwise
  */
 static unsigned int
-check_headers (const struct CBC *cbc)
+check_headers_n (const struct CBC *cbc, size_t size)
 {
   /* The chunked encoding is not used for HTTP/1.0 clients
      (see MHD_add_response_header()) */
   const int chunked = use_chunked && oneone;
   /* "Content-Length" must not be sent with "Transfer-Encoding"
      (RFC 9112, Section 6.2) */
-  const long length = chunked ? -1L : (long) TESTSTR_SIZE;
+  const long length = chunked ? -1L : (long) size;
   /* The footers are sent only with the chunked encoding */
   const unsigned int footers = chunked ? 1U : 0U;
 
@@ -282,6 +301,47 @@ check_headers (const struct CBC *cbc)
   else
     return 0;
   return 4194304;
+}
+
+
+/**
+ * Check the reply headers and footers of the reply with the test string.
+ * @return zero on success, 4194304 otherwise
+ */
+static unsigned int
+check_headers (const struct CBC *cbc)
+{
+  return check_headers_n (cbc, TESTSTR_SIZE);
+}
+
+
+/**
+ * The state of the check of the reply body with many elements
+ */
+struct ManyCheck
+{
+  /* The number of received bytes */
+  size_t pos;
+  /* Set if any received byte is wrong */
+  int bad;
+};
+
+
+static size_t
+check_many_data (void *ptr, size_t size, size_t nmemb, void *ctx)
+{
+  struct ManyCheck *mc = (struct ManyCheck *) ctx;
+  const char *const data = (const char *) ptr;
+  const size_t len = size * nmemb;
+  size_t i;
+
+  for (i = 0; i < len; ++i)
+  {
+    if (many_elem[(mc->pos + i) % MANY_ELEM_LEN] != data[i])
+      mc->bad = 1;
+  }
+  mc->pos += len;
+  return len;
 }
 
 
@@ -514,6 +574,53 @@ ahc_shared (void *cls,
   if (MHD_NO == MHD_queue_response (connection, MHD_HTTP_OK, shared_response))
     abort ();
   return MHD_YES;
+}
+
+
+static enum MHD_Result
+ahc_many (void *cls,
+          struct MHD_Connection *connection,
+          const char *url,
+          const char *method,
+          const char *version,
+          const char *upload_data, size_t *upload_data_size,
+          void **req_cls)
+{
+  static int ptr;
+  struct MHD_Response *response;
+  struct MHD_IoVec *iov;
+  enum MHD_Result ret;
+  unsigned int i;
+  (void) cls;
+  (void) url; (void) version;                      /* Unused. Silent compiler warning. */
+  (void) upload_data; (void) upload_data_size;     /* Unused. Silent compiler warning. */
+
+  if (0 != strcmp (MHD_HTTP_METHOD_GET, method))
+    return MHD_NO;              /* unexpected method */
+  if (&ptr != *req_cls)
+  {
+    *req_cls = &ptr;
+    return MHD_YES;
+  }
+  *req_cls = NULL;
+
+  iov = (struct MHD_IoVec *) malloc ((size_t) MANY_IOVCNT
+                                     * sizeof(struct MHD_IoVec));
+  if (NULL == iov)
+    abort ();
+  for (i = 0; i < MANY_IOVCNT; ++i)
+  {
+    iov[i].iov_base = many_elem;
+    iov[i].iov_len = MANY_ELEM_LEN;
+  }
+  response = MHD_create_response_from_iovec (iov, MANY_IOVCNT, NULL, NULL);
+  free (iov);
+  setup_response (response);
+  ret = MHD_queue_response (connection, MHD_HTTP_OK, response);
+  MHD_destroy_response (response);
+  if (ret == MHD_NO)
+    abort ();
+  return ret;
 }
 
 
@@ -1219,6 +1326,97 @@ testSharedGet (void)
 }
 
 
+/**
+ * Get the reply with many elements pointing to the same memory.
+ * @param poll_flag the polling function: zero for select(), #MHD_USE_POLL
+ *                  or #MHD_USE_EPOLL
+ */
+static unsigned int
+testManyElementsGet (unsigned int poll_flag)
+{
+  struct MHD_Daemon *d;
+  CURL *c;
+  struct CBC cbc;
+  struct ManyCheck mc;
+  CURLcode errornum;
+  uint16_t port;
+
+  if (MHD_NO != MHD_is_feature_supported (MHD_FEATURE_AUTODETECT_BIND_PORT))
+    port = 0;
+  else
+  {
+    port = 1606;
+    if (oneone)
+      port += 10;
+    if (use_chunked)
+      port += 50;
+  }
+
+  init_cbc (&cbc);
+  mc.pos = 0;
+  mc.bad = 0;
+  d = MHD_start_daemon (MHD_USE_INTERNAL_POLLING_THREAD | MHD_USE_ERROR_LOG
+                        | poll_flag,
+                        port, NULL, NULL, &ahc_many, NULL,
+                        MHD_OPTION_CONNECTION_MEMORY_LIMIT,
+                        (size_t) MANY_POOL_SIZE,
+                        MHD_OPTION_END);
+  if (d == NULL)
+    return 33554432;
+  if (0 == port)
+  {
+    const union MHD_DaemonInfo *dinfo;
+    dinfo = MHD_get_daemon_info (d, MHD_DAEMON_INFO_BIND_PORT);
+    if ((NULL == dinfo) || (0 == dinfo->port) )
+    {
+      MHD_stop_daemon (d); return 32;
+    }
+    port = dinfo->port;
+  }
+  c = curl_easy_init ();
+  curl_easy_setopt (c, CURLOPT_URL, "http://127.0.0.1/");
+  curl_easy_setopt (c, CURLOPT_PORT, (long) port);
+  curl_easy_setopt (c, CURLOPT_WRITEFUNCTION, &check_many_data);
+  curl_easy_setopt (c, CURLOPT_WRITEDATA, &mc);
+  curl_easy_setopt (c, CURLOPT_HEADERFUNCTION, &check_header);
+  curl_easy_setopt (c, CURLOPT_HEADERDATA, &cbc);
+  curl_easy_setopt (c, CURLOPT_FAILONERROR, 1L);
+  curl_easy_setopt (c, CURLOPT_TIMEOUT, (long) MHD_TEST_TIMEOUTS_VAL);
+  curl_easy_setopt (c, CURLOPT_CONNECTTIMEOUT,
+                    (long) MHD_TEST_TIMEOUTS_VAL);
+  curl_easy_setopt (c, CURLOPT_HTTP_VERSION,
+                    (long) (oneone ?
+                            CURL_HTTP_VERSION_1_1 : CURL_HTTP_VERSION_1_0));
+  curl_easy_setopt (c, CURLOPT_NOSIGNAL, 1L);
+  curl_easy_setopt (c, CURLOPT_PROXY, "");
+  if (CURLE_OK != (errornum = curl_easy_perform (c)))
+  {
+    fprintf (stderr,
+             "curl_easy_perform failed with many elements (%s): `%s'\n",
+             (MHD_USE_EPOLL == poll_flag) ? "epoll" :
+             ((MHD_USE_POLL == poll_flag) ? "poll" : "select"),
+             curl_easy_strerror (errornum));
+    curl_easy_cleanup (c);
+    MHD_stop_daemon (d);
+    return 33554432;
+  }
+  curl_easy_cleanup (c);
+  MHD_stop_daemon (d);
+  if (MANY_SIZE != mc.pos)
+  {
+    fprintf (stderr, "Expected %lu bytes of the reply with many elements, "
+             "got %lu\n", (unsigned long) MANY_SIZE, (unsigned long) mc.pos);
+    return 33554432;
+  }
+  if (mc.bad)
+  {
+    fprintf (stderr, "Wrong data in the reply with many elements\n");
+    return 33554432;
+  }
+  return check_headers_n (&cbc, MANY_SIZE);
+}
+
+
 int
 main (int argc, char *const *argv)
 {
@@ -1242,6 +1440,11 @@ main (int argc, char *const *argv)
     errorCount += testExternalGet (0);
     errorCount += testSmallPoolGet ();
     errorCount += testSharedGet ();
+    errorCount += testManyElementsGet (0);
+    if (MHD_YES == MHD_is_feature_supported (MHD_FEATURE_POLL))
+      errorCount += testManyElementsGet (MHD_USE_POLL);
+    if (MHD_YES == MHD_is_feature_supported (MHD_FEATURE_EPOLL))
+      errorCount += testManyElementsGet (MHD_USE_EPOLL);
   }
   errorCount += testExternalGet (! 0);
   if (errorCount != 0)
