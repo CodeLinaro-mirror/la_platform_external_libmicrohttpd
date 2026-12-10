@@ -1800,6 +1800,11 @@ MHD_create_response_from_buffer_with_free_callback_cls (size_t size,
  * of the response is not used, while all headers (including automatic
  * headers) are used.
  *
+ * The pointers and the sizes of the elements of @a iov (but not the data)
+ * are copied to the connection memory pool when the response is sent.
+ * The more elements the response has, the larger pool may be needed
+ * (see #MHD_OPTION_CONNECTION_MEMORY_LIMIT).
+ *
  * @param iov the array for response data buffers, an internal copy of this
  *        will be made
  * @param iovcnt the number of elements in @a iov
@@ -1807,6 +1812,8 @@ MHD_create_response_from_buffer_with_free_callback_cls (size_t size,
  *        the response is destroyed.
  * @param cls the argument passed to @a free_cb
  * @return NULL on error (i.e. invalid arguments, out of memory)
+ * @note Available since #MHD_VERSION 0x00097204
+ * @ingroup response
  */
 _MHD_EXTERN struct MHD_Response *
 MHD_create_response_from_iovec (const struct MHD_IoVec *iov,

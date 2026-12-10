@@ -4398,6 +4398,11 @@ MHD_create_response_from_fd_at_offset64 (uint64_t size,
  * of the response is not used, while all headers (including automatic
  * headers) are used.
  *
+ * The pointers and the sizes of the elements of @a iov (but not the data)
+ * are copied to the connection memory pool when the response is sent.
+ * The more elements the response has, the larger pool may be needed
+ * (see #MHD_OPTION_CONNECTION_MEMORY_LIMIT).
+ *
  * @param iov the array for response data buffers, an internal copy of this
  *        will be made
  * @param iovcnt the number of elements in @a iov

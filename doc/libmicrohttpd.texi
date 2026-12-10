@@ -2203,10 +2203,16 @@ MHD_destroy_response(response);
 @end example
 
 
-@deftypefun {struct MHD_Response *} MHD_create_response_from_iovec (const struct MHD_IoVec *iov, int iovcnt, MHD_ContentReaderFreeCallback crfc, void *cls)
+@deftypefun {struct MHD_Response *} MHD_create_response_from_iovec (const struct MHD_IoVec *iov, unsigned int iovcnt, MHD_ContentReaderFreeCallback crfc, void *cls)
 Create a response object from an array of memory buffers.
 The response object can be extended with header information and then be used
 any number of times.
+
+The pointers and the sizes of the elements of @var{iov} (but not the data)
+are copied to the connection memory pool when the response is sent.  The
+more elements the response has, the larger pool may be needed (see
+@code{MHD_OPTION_CONNECTION_MEMORY_LIMIT}).
+
 @table @var
 @item iov
 the array for response data buffers, an internal copy of this will be made; however, note that the data pointed to by the @var{iov} is not copied and must be preserved unchanged at the given locations until the response is no longer in use and the @var{crfc} is called;
