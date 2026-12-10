@@ -2376,8 +2376,10 @@ a connection by queueing a response (using the
 have been created with the following function:
 
 
-@deftypefun enum MHD_Result MHD_create_response_for_upgrade (MHD_UpgradeHandler upgrade_handler, void *upgrade_handler_cls)
-Create a response suitable for switching protocols.  Returns @code{MHD_YES} on success.  @code{upgrade_handler} must not be @code{NULL}.
+@deftypefun {struct MHD_Response *} MHD_create_response_for_upgrade (MHD_UpgradeHandler upgrade_handler, void *upgrade_handler_cls)
+Create a response suitable for switching protocols.  Return @code{NULL}
+on error (i.e. invalid arguments, out of memory).  @code{upgrade_handler}
+must not be @code{NULL}.
 
 When creating this type of response, the ``Connection: Upgrade''
 header will be set automatically for you.  MHD requires that you
