@@ -310,6 +310,30 @@ add_response_entry (struct MHD_Response *response,
 
 
 /**
+ * Check whether the value of the "Connection:" header of the response has
+ * the "close" token.
+ *
+ * The "close" token, if present, is always the first token in the
+ * "Connection:" header: add_response_header_connection() puts it first and
+ * del_response_header_connection() keeps the order of the tokens.
+ *
+ * @param value the value of the "Connection:" header of the response
+ * @param value_size the size of the @a value
+ * @return true if the @a value has the "close" token, false otherwise
+ */
+_MHD_static_inline bool
+connection_value_has_close (const char *value,
+                            size_t value_size)
+{
+  if (MHD_STATICSTR_LEN_ ("close") == value_size)
+    return 0 == memcmp (value, "close", MHD_STATICSTR_LEN_ ("close"));
+  if (MHD_STATICSTR_LEN_ ("close, ") < value_size)
+    return 0 == memcmp (value, "close, ", MHD_STATICSTR_LEN_ ("close, "));
+  return false;
+}
+
+
+/**
  * Add "Connection:" header to the response with special processing.
  *
  * "Connection:" header value will be combined with any existing "Connection:"
@@ -349,7 +373,8 @@ add_response_header_connection (struct MHD_Response *response,
     already_has_close =
       (0 != (response->flags_auto & MHD_RAF_HAS_CONNECTION_CLOSE));
     mhd_assert (NULL != hdr);
-    mhd_assert (already_has_close == (0 == memcmp (hdr->value, "close", 5)));
+    mhd_assert (already_has_close == \
+                connection_value_has_close (hdr->value, hdr->value_size));
   }
   else
   {
@@ -540,28 +565,11 @@ del_response_header_connection (struct MHD_Response *response,
   else
   {
     hdr->value[hdr->value_size] = 0; /* Null-terminate the result */
-    if (0 != (response->flags_auto
-              & ((enum MHD_ResponseAutoFlags) MHD_RAF_HAS_CONNECTION_CLOSE)))
-    {
-      if (MHD_STATICSTR_LEN_ ("close") == hdr->value_size)
-      {
-        if (0 != memcmp (hdr->value,
-                         "close",
-                         MHD_STATICSTR_LEN_ ("close")))
-          response->flags_auto &=
-            ~((enum MHD_ResponseAutoFlags) MHD_RAF_HAS_CONNECTION_CLOSE);
-      }
-      else if (MHD_STATICSTR_LEN_ ("close, ") < hdr->value_size)
-      {
-        if (0 != memcmp (hdr->value, "close, ",
-                         MHD_STATICSTR_LEN_ ("close, ")))
-          response->flags_auto &=
-            ~((enum MHD_ResponseAutoFlags) MHD_RAF_HAS_CONNECTION_CLOSE);
-      }
-      else
-        response->flags_auto &=
-          ~((enum MHD_ResponseAutoFlags) MHD_RAF_HAS_CONNECTION_CLOSE);
-    }
+    if ((0 != (response->flags_auto
+               & ((enum MHD_ResponseAutoFlags) MHD_RAF_HAS_CONNECTION_CLOSE)))
+        && ! connection_value_has_close (hdr->value, hdr->value_size))
+      response->flags_auto &=
+        ~((enum MHD_ResponseAutoFlags) MHD_RAF_HAS_CONNECTION_CLOSE);
   }
   return MHD_YES;
 }
