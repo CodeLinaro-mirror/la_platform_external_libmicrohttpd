@@ -4586,7 +4586,7 @@ MHD_create_response_for_upgrade (MHD_UpgradeHandler upgrade_handler,
  * is still in the queue for some clients, so the memory may not
  * necessarily be freed immediately.
  *
- * @param response response to destroy
+ * @param response response to destroy; the NULL is tolerated
  * @ingroup response
  */
 _MHD_EXTERN void

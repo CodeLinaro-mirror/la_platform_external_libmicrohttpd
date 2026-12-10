@@ -1955,6 +1955,9 @@ Destroy a response object and associated resources (decrement the
 reference counter).  Note that MHD may keep some of the resources
 around if the response is still in the queue for some clients, so the
 memory may not necessarily be freed immediately.
+
+@var{response} can be @code{NULL}: in this case the function does
+nothing.
 @end deftypefun
 
 
