@@ -990,11 +990,10 @@ MHD_check_response_header_token_ci (const struct MHD_Response *response,
 {
   struct MHD_HTTP_Res_Header *pos;
 
-  if ( (NULL == key) ||
-       ('\0' == key[0]) ||
-       (NULL == token) ||
-       ('\0' == token[0]) )
-    return false;
+  mhd_assert (NULL != key);
+  mhd_assert (0 != key_len);
+  mhd_assert (NULL != token);
+  mhd_assert (0 != token_len);
 
   /* Token must not contain binary zero! */
   mhd_assert (strlen (token) == token_len);
