@@ -862,9 +862,14 @@ MHD_del_response_header (struct MHD_Response *response,
 /**
  * Get all of the headers (and footers) added to a response.
  *
+ * The @a iterator must not modify or destroy the @a response: it must not
+ * add, change or remove headers or footers.
+ * The strings given to the @a iterator as the key and the value remain valid
+ * until the @a response is modified or destroyed.
+ *
  * @param response response to query
  * @param iterator callback to call on each header;
- *        maybe NULL (then just count headers)
+ *        may be NULL (then just count headers)
  * @param iterator_cls extra argument to @a iterator
  * @return number of entries iterated over
  * @ingroup response

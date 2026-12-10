@@ -2327,8 +2327,10 @@ using @var{iterator_cls} as first argument. Return number of entries
 iterated over.  @var{iterator} can be @code{NULL}: in this case the function
 just counts headers.
 
-@var{iterator} should not modify the its key and value arguments, unless
-we know what we are doing.
+@var{iterator} must not modify or destroy the response: it must not add,
+change or remove headers or footers.  The strings given to @var{iterator} as
+the key and the value remain valid until the response is modified or
+destroyed.
 @end deftypefun
 
 
