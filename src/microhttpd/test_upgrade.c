@@ -1658,6 +1658,12 @@ ahc_upgrade (void *cls,
                                           NULL);
   if (NULL == resp)
     mhdErrorExitDesc ("MHD_create_response_for_upgrade() failed");
+  /* The "Upgrade" header is required for the 101 response */
+  if (MHD_NO != MHD_queue_response (connection,
+                                    MHD_HTTP_SWITCHING_PROTOCOLS,
+                                    resp))
+    mhdErrorExitDesc ("MHD_queue_response() succeeded for the response " \
+                      "without \"Upgrade\" header");
   if (MHD_YES != MHD_add_response_header (resp,
                                           MHD_HTTP_HEADER_UPGRADE,
                                           "Hello World Protocol"))
