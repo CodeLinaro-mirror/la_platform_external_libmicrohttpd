@@ -1414,7 +1414,7 @@ MHD_iovec_track_advance_ (struct MHD_iovec_track_ *r_iov,
     mhd_assert (r_iov->cnt > r_iov->sent);
     /* The current iov element has been partially processed */
     r_iov->iov[r_iov->sent].iov_base =
-      (void *) ((uint8_t *) r_iov->iov[r_iov->sent].iov_base + size);
+      (char *) ((uint8_t *) r_iov->iov[r_iov->sent].iov_base + size);
     r_iov->iov[r_iov->sent].iov_len -= (MHD_iov_size_) size;
   }
 }
@@ -1595,7 +1595,7 @@ send_iov_emu (struct MHD_Connection *connection,
       return (ssize_t) total_sent; /* return value would overflow */
 
     res = MHD_send_data_ (connection,
-                          r_iov->iov[r_iov->sent].iov_base,
+                          (const char *) r_iov->iov[r_iov->sent].iov_base,
                           r_iov->iov[r_iov->sent].iov_len,
                           push_data && (r_iov->cnt == r_iov->sent + 1));
     if (0 > res)

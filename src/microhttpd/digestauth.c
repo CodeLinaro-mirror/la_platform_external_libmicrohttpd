@@ -1974,7 +1974,7 @@ MHD_digest_auth_calc_userdigest (enum MHD_DigestAuthAlgo3 algo3,
                      realm,
                      strlen (realm),
                      password,
-                     userdigest_bin);
+                     (uint8_t *) userdigest_bin);
     ret = MHD_YES;
 
 #ifdef MHD_DIGEST_HAS_EXT_ERROR
@@ -2077,7 +2077,7 @@ MHD_digest_auth_calc_userhash (enum MHD_DigestAuthAlgo3 algo3,
                    strlen (username),
                    realm,
                    strlen (realm),
-                   userhash_bin);
+                   (uint8_t *) userhash_bin);
     ret = MHD_YES;
 
 #ifdef MHD_DIGEST_HAS_EXT_ERROR
@@ -2288,9 +2288,9 @@ check_uri_match (struct MHD_Connection *connection, char *uri, size_t uri_len)
   struct MHD_Daemon *const daemon = connection->daemon;
 
   uri[uri_len] = 0;
-  qmark = memchr (uri,
-                  '?',
-                  uri_len);
+  qmark = (char *) memchr (uri,
+                           '?',
+                           uri_len);
   if (NULL != qmark)
     *qmark = '\0';
 
@@ -3775,7 +3775,7 @@ queue_auth_required_response3_inner (struct MHD_Connection *connection,
    * be used for zero-termination, the last one will not be used. */
 
   /* Allocate the buffer */
-  buf = malloc (buf_size);
+  buf = (char *) malloc (buf_size);
   if (NULL == buf)
     return MHD_NO;
   *buf_ptr = buf;
@@ -3946,7 +3946,8 @@ queue_auth_required_response3_inner (struct MHD_Connection *connection,
   --p;
   buf[--p] = 0;
 
-  hdr_name = malloc (MHD_STATICSTR_LEN_ (MHD_HTTP_HEADER_WWW_AUTHENTICATE) + 1);
+  hdr_name =
+    (char *) malloc (MHD_STATICSTR_LEN_ (MHD_HTTP_HEADER_WWW_AUTHENTICATE) + 1);
   if (NULL != hdr_name)
   {
     memcpy (hdr_name, MHD_HTTP_HEADER_WWW_AUTHENTICATE,

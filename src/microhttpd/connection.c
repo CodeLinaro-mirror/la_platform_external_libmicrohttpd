@@ -726,10 +726,10 @@ MHD_connection_alloc_memory_ (struct MHD_Connection *connection,
     {
       char *buf;
       const size_t new_buf_size = c->write_buffer_size - need_to_be_freed;
-      buf = MHD_pool_reallocate (pool,
-                                 c->write_buffer,
-                                 c->write_buffer_size,
-                                 new_buf_size);
+      buf = (char *) MHD_pool_reallocate (pool,
+                                          c->write_buffer,
+                                          c->write_buffer_size,
+                                          new_buf_size);
       mhd_assert (c->write_buffer == buf);
       mhd_assert (c->write_buffer_append_offset <= new_buf_size);
       mhd_assert (c->write_buffer_send_offset <= new_buf_size);
@@ -747,10 +747,10 @@ MHD_connection_alloc_memory_ (struct MHD_Connection *connection,
     {
       char *buf;
       const size_t new_buf_size = c->read_buffer_size - need_to_be_freed;
-      buf = MHD_pool_reallocate (pool,
-                                 c->read_buffer,
-                                 c->read_buffer_size,
-                                 new_buf_size);
+      buf = (char *) MHD_pool_reallocate (pool,
+                                          c->read_buffer,
+                                          c->read_buffer_size,
+                                          new_buf_size);
       mhd_assert (c->read_buffer == buf);
       mhd_assert (c->read_buffer_offset <= new_buf_size);
       c->read_buffer_size = new_buf_size;
@@ -972,7 +972,8 @@ MHD_set_connection_value_n_nocheck_ (struct MHD_Connection *connection,
 {
   struct MHD_HTTP_Req_Header *pos;
 
-  pos = MHD_connection_alloc_memory_ (connection,
+  pos = (struct MHD_HTTP_Req_Header *)
+        MHD_connection_alloc_memory_ (connection,
                                       sizeof (struct MHD_HTTP_Req_Header));
   if (NULL == pos)
     return MHD_NO;
@@ -1489,7 +1490,8 @@ connection_init_resp_iov (struct MHD_Connection *c)
 
   mhd_assert (NULL != response->data_iov);
   mhd_assert (NULL == c->rp.resp_iov.iov);
-  c->rp.resp_iov.iov = MHD_connection_alloc_memory_ (c, copy_size);
+  c->rp.resp_iov.iov =
+    (MHD_iovec_ *) MHD_connection_alloc_memory_ (c, copy_size);
   if (NULL == c->rp.resp_iov.iov)
     return false;
   memcpy (c->rp.resp_iov.iov, response->data_iov, copy_size);
@@ -1716,10 +1718,10 @@ try_ready_chunked_body (struct MHD_Connection *connection,
                                                connection->write_buffer, \
                                                connection->write_buffer_size));
     connection->write_buffer =
-      MHD_pool_reallocate (connection->pool,
-                           connection->write_buffer,
-                           connection->write_buffer_size,
-                           size);
+      (char *) MHD_pool_reallocate (connection->pool,
+                                    connection->write_buffer,
+                                    connection->write_buffer_size,
+                                    size);
     mhd_assert (NULL != connection->write_buffer);
     connection->write_buffer_size = size;
   }
@@ -2150,7 +2152,7 @@ try_grow_read_buffer (struct MHD_Connection *connection,
     return false;
   }
   mhd_assert (connection->read_buffer == rb);
-  connection->read_buffer = rb;
+  connection->read_buffer = (char *) rb;
   mhd_assert (NULL != connection->read_buffer);
   connection->read_buffer_size = new_size;
   return true;
@@ -2188,7 +2190,7 @@ connection_shrink_read_buffer (struct MHD_Connection *connection)
     new_buf = MHD_pool_reallocate (c->pool, c->read_buffer, c->read_buffer_size,
                                    c->read_buffer_offset);
     mhd_assert (c->read_buffer == new_buf);
-    c->read_buffer = new_buf;
+    c->read_buffer = (char *) new_buf;
     c->read_buffer_size = c->read_buffer_offset;
   }
 }
@@ -2229,7 +2231,7 @@ connection_maximize_write_buffer (struct MHD_Connection *connection)
                                    c->write_buffer_size,
                                    new_size);
     mhd_assert ((c->write_buffer == new_buf) || (NULL == c->write_buffer));
-    c->write_buffer = new_buf;
+    c->write_buffer = (char *) new_buf;
     c->write_buffer_size = new_size;
     if (c->write_buffer_send_offset == c->write_buffer_append_offset)
     {
@@ -3130,10 +3132,10 @@ transmit_error_response_len (struct MHD_Connection *connection,
     connection->write_buffer_send_offset = 0;
     connection->write_buffer_append_offset = 0;
     connection->read_buffer
-      = MHD_pool_reset (connection->pool,
-                        NULL,
-                        0,
-                        0);
+      = (char *) MHD_pool_reset (connection->pool,
+                                 NULL,
+                                 0,
+                                 0);
     connection->read_buffer_size = 0;
 
     /* Retry with empty buffer */
@@ -3585,7 +3587,8 @@ handle_req_chunk_size_line_no_space (struct MHD_Connection *c,
   {
     const char *semicol;
     /* Check for chunk extension */
-    semicol = memchr (chunk_size_line, ';', chunk_size_line_size);
+    semicol = (const char *) memchr (chunk_size_line, ';',
+                                     chunk_size_line_size);
     if (NULL != semicol)
     { /* Chunk extension present. It could be removed without any loss of the
          details of the request. */
@@ -4394,8 +4397,8 @@ parse_cookie_header (struct MHD_Connection *connection,
   if (0 == hdr_len)
     return MHD_PARSE_COOKIE_OK;
 
-  cpy = MHD_connection_alloc_memory_ (connection,
-                                      hdr_len + 1);
+  cpy = (char *) MHD_connection_alloc_memory_ (connection,
+                                               hdr_len + 1);
   if (NULL == cpy)
     parse_res = MHD_PARSE_COOKIE_NO_MEMORY;
   else
@@ -5805,7 +5808,7 @@ send_redirect_fixed_rq_target (struct MHD_Connection *c)
                   + 2 * c->rq.hdrs.rq_line.num_ws_in_uri;
   if ( (fixed_uri_len + 200 > c->daemon->pool_size) ||
        (fixed_uri_len > MHD_MAX_FIXED_URI_LEN) ||
-       (NULL == (b = malloc (fixed_uri_len + 1))) )
+       (NULL == (b = (char *) malloc (fixed_uri_len + 1))) )
   {
     connection_close_error (c,
                             _ ("The request has whitespace character is " \
@@ -5867,7 +5870,7 @@ send_redirect_fixed_rq_target (struct MHD_Connection *c)
   b[o] = 0; /* Zero-terminate the result */
 
   hdr_name_len = MHD_STATICSTR_LEN_ (MHD_HTTP_HEADER_LOCATION);
-  hdr_name = malloc (hdr_name_len + 1);
+  hdr_name = (char *) malloc (hdr_name_len + 1);
   if (NULL != hdr_name)
   {
     memcpy (hdr_name,
@@ -7098,10 +7101,10 @@ MHD_connection_handle_read (struct MHD_Connection *connection,
     {
       mhd_assert (NULL != connection->read_buffer);
       connection->read_buffer =
-        MHD_pool_reallocate (connection->pool,
-                             connection->read_buffer,
-                             connection->read_buffer_size,
-                             connection->read_buffer_offset);
+        (char *) MHD_pool_reallocate (connection->pool,
+                                      connection->read_buffer,
+                                      connection->read_buffer_size,
+                                      connection->read_buffer_offset);
       connection->read_buffer_size = connection->read_buffer_offset;
     }
     break;
@@ -7628,9 +7631,9 @@ MHD_connection_set_initial_state_ (struct MHD_Connection *c)
   c->read_buffer_offset = 0;
   read_buf_size = c->daemon->pool_size / 2;
   c->read_buffer
-    = MHD_pool_allocate (c->pool,
-                         read_buf_size,
-                         false);
+    = (char *) MHD_pool_allocate (c->pool,
+                                  read_buf_size,
+                                  false);
   c->read_buffer_size = read_buf_size;
 }
 
@@ -7707,10 +7710,10 @@ connection_reset (struct MHD_Connection *connection,
       new_read_buf_size = c->read_buffer_offset;
 
     c->read_buffer
-      = MHD_pool_reset (c->pool,
-                        c->read_buffer,
-                        c->read_buffer_offset,
-                        new_read_buf_size);
+      = (char *) MHD_pool_reset (c->pool,
+                                 c->read_buffer,
+                                 c->read_buffer_offset,
+                                 new_read_buf_size);
     c->read_buffer_size = new_read_buf_size;
   }
   c->rq.client_context = NULL;

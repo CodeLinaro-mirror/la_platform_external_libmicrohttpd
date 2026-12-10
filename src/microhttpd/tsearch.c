@@ -50,7 +50,7 @@ tsearch (const void *vkey, void **vrootp,
             &(*rootp)->rlink;       /* T4: follow right branch */
   }
 
-  q = malloc (sizeof(node_t)); /* T5: key not found */
+  q = (node_t *) malloc (sizeof(node_t)); /* T5: key not found */
   if (q != NULL)               /* make new node */
   {
     *rootp = q;                /* link new node to old */

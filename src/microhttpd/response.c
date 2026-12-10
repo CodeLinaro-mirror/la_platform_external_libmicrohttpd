@@ -175,7 +175,8 @@ MHD_add_response_entry_no_alloc_ (struct MHD_Response *response,
   struct MHD_HTTP_Res_Header *hdr;
 
   mhd_assert (0 != name_len);
-  if (NULL == (hdr = MHD_calloc_ (1, sizeof (struct MHD_HTTP_Res_Header))))
+  if (NULL == (hdr = (struct MHD_HTTP_Res_Header *)
+                     MHD_calloc_ (1, sizeof (struct MHD_HTTP_Res_Header))))
     return false;
 
   hdr->header = name;
@@ -215,14 +216,14 @@ MHD_add_response_entry_no_check_ (struct MHD_Response *response,
   char *value_malloced;
 
   mhd_assert (0 != name_len);
-  name_malloced = malloc (name_len + 1);
+  name_malloced = (char *) malloc (name_len + 1);
   if (NULL == name_malloced)
     return false;
 
   memcpy (name_malloced, name, name_len);
   name_malloced[name_len] = 0;
 
-  value_malloced = malloc (value_len + 1);
+  value_malloced = (char *) malloc (value_len + 1);
   if (NULL != value_malloced)
   {
     memcpy (value_malloced, value, value_len);
@@ -399,7 +400,7 @@ add_response_header_connection (struct MHD_Response *response,
     return MHD_NO;
   buf_size = old_value_len + (size_t) norm_len;
 
-  buf = malloc (buf_size);
+  buf = (char *) malloc (buf_size);
   if (NULL == buf)
     return MHD_NO;
   if (1)
@@ -490,10 +491,11 @@ add_response_header_connection (struct MHD_Response *response,
   {
     struct MHD_HTTP_Res_Header *new_hdr; /**< new "Connection" header */
     /* Create new response header entry */
-    new_hdr = MHD_calloc_ (1, sizeof (struct MHD_HTTP_Res_Header));
+    new_hdr = (struct MHD_HTTP_Res_Header *)
+              MHD_calloc_ (1, sizeof (struct MHD_HTTP_Res_Header));
     if (NULL != new_hdr)
     {
-      new_hdr->header = malloc (key_len + 1);
+      new_hdr->header = (char *) malloc (key_len + 1);
       if (NULL != new_hdr->header)
       {
         memcpy (new_hdr->header, key, key_len + 1);
@@ -1030,7 +1032,7 @@ MHD_create_response_from_callback (uint64_t size,
   alloc_size = sizeof (struct MHD_Response) + block_size;
   if (alloc_size < block_size)
     return NULL; /* The allocation size would overflow */
-  if (NULL == (response = MHD_calloc_ (1, alloc_size)))
+  if (NULL == (response = (struct MHD_Response *) MHD_calloc_ (1, alloc_size)))
     return NULL;
   response->fd = -1;
   response->writable_buffer = (char *) &response[1];
@@ -1125,7 +1127,7 @@ file_reader (void *cls,
              char *buf,
              size_t max)
 {
-  struct MHD_Response *response = cls;
+  struct MHD_Response *response = (struct MHD_Response *) cls;
 #if ! defined(_WIN32) || defined(__CYGWIN__)
   ssize_t n;
 #else  /* _WIN32 && !__CYGWIN__ */
@@ -1220,7 +1222,7 @@ pipe_reader (void *cls,
              char *buf,
              size_t max)
 {
-  struct MHD_Response *response = cls;
+  struct MHD_Response *response = (struct MHD_Response *) cls;
   ssize_t n;
 
   (void) pos;
@@ -1262,7 +1264,7 @@ pipe_reader (void *cls,
 static void
 free_callback (void *cls)
 {
-  struct MHD_Response *response = cls;
+  struct MHD_Response *response = (struct MHD_Response *) cls;
 
   (void) close (response->fd);
   response->fd = -1;
@@ -1696,7 +1698,7 @@ MHD_create_response_from_buffer_with_free_callback_cls (size_t size,
   if (MHD_SIZE_UNKNOWN == size)
     return NULL;
 #endif /* SIZEOF_SIZE_T >= SIZEOF_UINT64_T */
-  r = MHD_calloc_ (1, sizeof (struct MHD_Response));
+  r = (struct MHD_Response *) MHD_calloc_ (1, sizeof (struct MHD_Response));
   if (NULL == r)
     return NULL;
 #if defined(MHD_USE_THREADS)
@@ -1709,7 +1711,7 @@ MHD_create_response_from_buffer_with_free_callback_cls (size_t size,
   r->fd = -1;
   r->reference_count = 1;
   r->total_size = size;
-  r->data = buffer;
+  r->data = (const char *) buffer;
   r->data_size = size;
   r->crfc = crfc;
   r->crc_cls = crfc_cls;
@@ -1751,7 +1753,8 @@ MHD_create_response_from_iovec (const struct MHD_IoVec *iov,
   if ((NULL == iov) && (0 < iovcnt))
     return NULL;
 
-  response = MHD_calloc_ (1, sizeof (struct MHD_Response));
+  response = (struct MHD_Response *)
+             MHD_calloc_ (1, sizeof (struct MHD_Response));
   if (NULL == response)
     return NULL;
   if (! MHD_mutex_init_ (&response->mutex))
@@ -1816,7 +1819,7 @@ MHD_create_response_from_iovec (const struct MHD_IoVec *iov,
   if (1 == i_cp)
   {
     mhd_assert (NULL != last_valid_buffer);
-    response->data = last_valid_buffer;
+    response->data = (const char *) last_valid_buffer;
     response->data_size = (size_t) total_size;
     return response;
   }
@@ -1826,8 +1829,8 @@ MHD_create_response_from_iovec (const struct MHD_IoVec *iov,
     MHD_iovec_ *iov_copy;
     int num_copy_elements = i_cp;
 
-    iov_copy = MHD_calloc_ ((size_t) num_copy_elements, \
-                            sizeof(MHD_iovec_));
+    iov_copy = (MHD_iovec_ *) MHD_calloc_ ((size_t) num_copy_elements, \
+                                           sizeof(MHD_iovec_));
     if (NULL == iov_copy)
     {
       MHD_mutex_destroy_chk_ (&response->mutex);
@@ -1852,7 +1855,7 @@ MHD_create_response_from_iovec (const struct MHD_IoVec *iov,
         i_cp++;
       }
 #endif /* MHD_WINSOCK_SOCKETS && _WIN64 */
-      iov_copy[i_cp].iov_base = _MHD_DROP_CONST (buf);
+      iov_copy[i_cp].iov_base = (char *) _MHD_DROP_CONST (buf);
       iov_copy[i_cp].iov_len = (MHD_iov_size_) element_size;
       i_cp++;
     }
@@ -2020,7 +2023,8 @@ MHD_response_execute_upgrade_ (struct MHD_Response *response,
 #endif
     return MHD_NO;
   }
-  urh = MHD_calloc_ (1, sizeof (struct MHD_UpgradeResponseHandle));
+  urh = (struct MHD_UpgradeResponseHandle *)
+        MHD_calloc_ (1, sizeof (struct MHD_UpgradeResponseHandle));
   if (NULL == urh)
     return MHD_NO;
   urh->connection = connection;
@@ -2253,9 +2257,9 @@ MHD_response_execute_upgrade_ (struct MHD_Response *response,
          connection's pool for the IO buffers; the connection
          certainly won't need it anymore as we've upgraded
          to another protocol. */
-      buf = MHD_pool_allocate (pool,
-                               avail,
-                               false);
+      buf = (char *) MHD_pool_allocate (pool,
+                                        avail,
+                                        false);
     }
     /* use half the buffer for inbound, half for outbound */
     urh->in_buffer_size = avail / 2;
@@ -2305,7 +2309,8 @@ MHD_create_response_for_upgrade (MHD_UpgradeHandler upgrade_handler,
 
   if (NULL == upgrade_handler)
     return NULL; /* invalid request */
-  response = MHD_calloc_ (1, sizeof (struct MHD_Response));
+  response = (struct MHD_Response *)
+             MHD_calloc_ (1, sizeof (struct MHD_Response));
   if (NULL == response)
     return NULL;
 #if defined(MHD_USE_POSIX_THREADS) || defined(MHD_USE_W32_THREADS)

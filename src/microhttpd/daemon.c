@@ -455,9 +455,9 @@ MHD_ip_limit_del (struct MHD_Daemon *daemon,
   MHD_ip_count_lock (daemon);
 
   /* Search for the IP address */
-  if (NULL == (nodep = tfind (&search_key,
-                              &daemon->per_ip_connection_count,
-                              &MHD_ip_addr_compare)))
+  if (NULL == (nodep = (void **) tfind (&search_key,
+                                        &daemon->per_ip_connection_count,
+                                        &MHD_ip_addr_compare)))
   {
     /* Something's wrong if we couldn't find an IP address
      * that was previously added */
@@ -2115,7 +2115,7 @@ resume_connection_own_thread_ (struct MHD_Connection *connection)
 static MHD_THRD_RTRN_TYPE_ MHD_THRD_CALL_SPEC_
 thread_main_handle_connection (void *data)
 {
-  struct MHD_Connection *con = data;
+  struct MHD_Connection *con = (struct MHD_Connection *) data;
   struct MHD_Daemon *daemon = con->daemon;
   int num_ready;
   fd_set rs;
@@ -2586,7 +2586,7 @@ psk_gnutls_adapter (gnutls_session_t session,
   size_t app_psk_size;
 #endif /* GNUTLS_VERSION_MAJOR >= 3 */
 
-  connection = gnutls_session_get_ptr (session);
+  connection = (struct MHD_Connection *) gnutls_session_get_ptr (session);
   if (NULL == connection)
   {
 #ifdef HAVE_MESSAGES
@@ -2632,7 +2632,7 @@ psk_gnutls_adapter (gnutls_session_t session,
   /* @a app_psk_size is at least MHD_PSK_MIN_SIZE here, so this is never
      gnutls_malloc(0) -- whose result is implementation defined and would
      be reported below as an allocation failure. */
-  if (NULL == (key->data = gnutls_malloc (app_psk_size)))
+  if (NULL == (key->data = (unsigned char *) gnutls_malloc (app_psk_size)))
   {
 #ifdef HAVE_MESSAGES
     MHD_DLOG (daemon,
@@ -2744,7 +2744,8 @@ new_connection_prepare_ (struct MHD_Daemon *daemon,
     return NULL;
   }
 
-  if (NULL == (connection = MHD_calloc_ (1, sizeof (struct MHD_Connection))))
+  if (NULL == (connection = (struct MHD_Connection *)
+                            MHD_calloc_ (1, sizeof (struct MHD_Connection))))
   {
     eno = errno;
 #ifdef HAVE_MESSAGES
@@ -2773,7 +2774,8 @@ new_connection_prepare_ (struct MHD_Daemon *daemon,
 
   if (0 < addrlen)
   {
-    if (NULL == (connection->addr = malloc ((size_t) addrlen)))
+    if (NULL == (connection->addr = (struct sockaddr_storage *)
+                                    malloc ((size_t) addrlen)))
     {
       eno = errno;
 #ifdef HAVE_MESSAGES
@@ -2892,8 +2894,8 @@ new_connection_prepare_ (struct MHD_Daemon *daemon,
       static const char prt1[] = "http/1.1"; /* Registered code for HTTP/1.1 */
       static const char prt2[] = "http/1.0"; /* Registered code for HTTP/1.0 */
       static const gnutls_datum_t prts[2] =
-      { {_MHD_DROP_CONST (prt1), MHD_STATICSTR_LEN_ (prt1)},
-        {_MHD_DROP_CONST (prt2), MHD_STATICSTR_LEN_ (prt2)} };
+      { {(unsigned char *) _MHD_DROP_CONST (prt1), MHD_STATICSTR_LEN_ (prt1)},
+        {(unsigned char *) _MHD_DROP_CONST (prt2), MHD_STATICSTR_LEN_ (prt2)} };
 
       if (GNUTLS_E_SUCCESS !=
           gnutls_alpn_set_protocols (connection->tls_session,
@@ -5241,8 +5243,8 @@ MHD_poll_all (struct MHD_Daemon *daemon,
     struct pollfd *p;
     MHD_socket ls;
 
-    p = MHD_calloc_ ((2 + (size_t) num_connections),
-                     sizeof (struct pollfd));
+    p = (struct pollfd *) MHD_calloc_ ((2 + (size_t) num_connections),
+                                       sizeof (struct pollfd));
     if (NULL == p)
     {
 #ifdef HAVE_MESSAGES
@@ -5630,7 +5632,8 @@ run_epoll_for_upgrade (struct MHD_Daemon *daemon)
     }
     for (i = 0; i < (unsigned int) num_events; i++)
     {
-      struct UpgradeEpollHandle *const ueh = events[i].data.ptr;
+      struct UpgradeEpollHandle *const ueh =
+        (struct UpgradeEpollHandle *) events[i].data.ptr;
       struct MHD_UpgradeResponseHandle *const urh = ueh->urh;
       bool new_err_state = false;
 
@@ -5916,7 +5919,7 @@ MHD_epoll (struct MHD_Daemon *daemon,
       /* this is an event relating to a 'normal' connection,
          remember the event and if appropriate mark the
          connection as 'eready'. */
-      pos = events[i].data.ptr;
+      pos = (struct MHD_Connection *) events[i].data.ptr;
       /* normal processing: update read/write data */
       if (0 != (events[i].events & (EPOLLPRI | EPOLLERR | EPOLLHUP)))
       {
@@ -6242,7 +6245,7 @@ close_connection (struct MHD_Connection *pos)
 static MHD_THRD_RTRN_TYPE_ MHD_THRD_CALL_SPEC_
 MHD_polling_thread (void *cls)
 {
-  struct MHD_Daemon *daemon = cls;
+  struct MHD_Daemon *daemon = (struct MHD_Daemon *) cls;
 #ifdef HAVE_PTHREAD_SIGMASK
   sigset_t s_mask;
   int err;
@@ -8047,7 +8050,8 @@ MHD_start_daemon_va (unsigned int flags,
     *pflags |= MHD_USE_ITC;       /* yes, must use ITC to signal thread */
   }
 
-  if (NULL == (daemon = MHD_calloc_ (1, sizeof (struct MHD_Daemon))))
+  if (NULL == (daemon = (struct MHD_Daemon *)
+                        MHD_calloc_ (1, sizeof (struct MHD_Daemon))))
     return NULL;
   interim_params = (struct MHD_InterimParams_ *) \
                    MHD_calloc_ (1, sizeof (struct MHD_InterimParams_));
@@ -8257,7 +8261,7 @@ MHD_start_daemon_va (unsigned int flags,
     memcpy (daemon->digest_auth_random_copy,
             daemon->digest_auth_random,
             daemon->digest_auth_rand_size);
-    daemon->digest_auth_random = daemon->digest_auth_random_copy;
+    daemon->digest_auth_random = (const char *) daemon->digest_auth_random_copy;
   }
   if (daemon->nonce_nc_size > 0)
   {
@@ -8276,7 +8280,8 @@ MHD_start_daemon_va (unsigned int flags,
       free (daemon);
       return NULL;
     }
-    daemon->nnc = MHD_calloc_ (daemon->nonce_nc_size,
+    daemon->nnc = (struct MHD_NonceNc *)
+                  MHD_calloc_ (daemon->nonce_nc_size,
                                sizeof (struct MHD_NonceNc));
     if (NULL == daemon->nnc)
     {
@@ -9068,7 +9073,8 @@ MHD_start_daemon_va (unsigned int flags,
       i = 0;     /* we need this in case fcntl or malloc fails */
 
       /* Allocate memory for pooled objects */
-      daemon->worker_pool = malloc (sizeof (struct MHD_Daemon)
+      daemon->worker_pool = (struct MHD_Daemon *)
+                            malloc (sizeof (struct MHD_Daemon)
                                     * daemon->worker_pool_size);
       if (NULL == daemon->worker_pool)
         goto thread_failed;

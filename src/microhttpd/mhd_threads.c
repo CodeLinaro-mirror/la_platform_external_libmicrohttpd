@@ -386,7 +386,8 @@ MHD_create_named_thread_ (MHD_thread_handle_ID_ *handle_id,
     return 0;
   }
 
-  param = malloc (sizeof (struct MHD_named_helper_param_));
+  param = (struct MHD_named_helper_param_ *)
+          malloc (sizeof (struct MHD_named_helper_param_));
   if (NULL == param)
     return 0;
 

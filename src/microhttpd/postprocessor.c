@@ -103,7 +103,8 @@ MHD_create_post_processor (struct MHD_Connection *connection,
   buffer_size += 4; /* round up to get nice block sizes despite boundary search */
 
   /* add +1 to ensure we ALWAYS have a zero-termination at the end */
-  if (NULL == (ret = MHD_calloc_ (1, sizeof (struct MHD_PostProcessor)
+  if (NULL == (ret = (struct MHD_PostProcessor *)
+                     MHD_calloc_ (1, sizeof (struct MHD_PostProcessor)
                                   + buffer_size + 1)))
     return NULL;
   ret->connection = connection;
@@ -655,9 +656,9 @@ find_boundary (struct MHD_PostProcessor *pp,
     else
     {
       /* skip over garbage (RFC 2046, 5.1.1) */
-      dash = memchr (buf,
-                     '-',
-                     pp->buffer_pos);
+      dash = (const char *) memchr (buf,
+                                    '-',
+                                    pp->buffer_pos);
       if (NULL == dash)
         (*ioffptr) += pp->buffer_pos;         /* skip entire buffer */
       else if (dash == buf)
@@ -714,7 +715,7 @@ try_get_value (const char *buf,
                                 '\"')))
       return;                   /* no end-quote */
     vlen = (size_t) (endv - spos) - klen - 1;
-    *destination = malloc (vlen);
+    *destination = (char *) malloc (vlen);
     if (NULL == *destination)
       return;                   /* out of memory */
     (*destination)[vlen - 1] = '\0';
@@ -834,9 +835,9 @@ process_value_to_boundary (struct MHD_PostProcessor *pp,
   {
     while (newline + 4 < pp->buffer_pos)
     {
-      r = memchr (&buf[newline],
-                  '\r',
-                  pp->buffer_pos - newline - 4);
+      r = (const char *) memchr (&buf[newline],
+                                 '\r',
+                                 pp->buffer_pos - newline - 4);
       if (NULL == r)
       {
         newline = pp->buffer_pos - 4;

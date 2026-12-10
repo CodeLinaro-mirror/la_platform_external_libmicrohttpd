@@ -77,7 +77,7 @@ MHD_basic_auth_get_username_password3 (struct MHD_Connection *connection)
       size_t username_len;
       char *colon;
 
-      colon = memchr (decoded, ':', decoded_len);
+      colon = (char *) memchr (decoded, ':', decoded_len);
       if (NULL != colon)
       {
         size_t password_pos;
@@ -149,14 +149,14 @@ MHD_basic_auth_get_username_password (struct MHD_Connection *connection,
   {
     char *username;
 
-    username = malloc (info->username_len + 1);
+    username = (char *) malloc (info->username_len + 1);
     if (NULL != username)
     {
       memcpy (username, info->username, info->username_len + 1);
       mhd_assert (0 == username[info->username_len]);
       if (NULL != password)
       {
-        *password = malloc (info->password_len + 1);
+        *password = (char *) malloc (info->password_len + 1);
         if (NULL != *password)
         {
           memcpy (*password, info->password, info->password_len + 1);

@@ -294,14 +294,14 @@ MHD_pool_create (size_t max)
 
   mhd_assert (max > 0);
   alloc_size = 0;
-  pool = malloc (sizeof (struct MemoryPool));
+  pool = (struct MemoryPool *) malloc (sizeof (struct MemoryPool));
   if (NULL == pool)
     return NULL;
 #if defined(MAP_ANONYMOUS) || defined(_WIN32)
   if ( (max <= 32 * 1024) ||
        (max < MHD_sys_page_size_ * 4 / 3) )
   {
-    pool->memory = MAP_FAILED;
+    pool->memory = (uint8_t *) MAP_FAILED;
   }
   else
   {
@@ -309,26 +309,26 @@ MHD_pool_create (size_t max)
     alloc_size = max + MHD_sys_page_size_ - 1;
     alloc_size -= alloc_size % MHD_sys_page_size_;
 #if defined(MAP_ANONYMOUS) && ! defined(_WIN32)
-    pool->memory = mmap (NULL,
-                         alloc_size,
-                         PROT_READ | PROT_WRITE,
-                         MAP_PRIVATE | MAP_ANONYMOUS,
-                         -1,
-                         0);
+    pool->memory = (uint8_t *) mmap (NULL,
+                                     alloc_size,
+                                     PROT_READ | PROT_WRITE,
+                                     MAP_PRIVATE | MAP_ANONYMOUS,
+                                     -1,
+                                     0);
 #elif defined(_WIN32)
-    pool->memory = VirtualAlloc (NULL,
-                                 alloc_size,
-                                 MEM_COMMIT | MEM_RESERVE,
-                                 PAGE_READWRITE);
+    pool->memory = (uint8_t *) VirtualAlloc (NULL,
+                                             alloc_size,
+                                             MEM_COMMIT | MEM_RESERVE,
+                                             PAGE_READWRITE);
 #endif /* _WIN32 */
   }
 #else  /* ! _WIN32 && ! MAP_ANONYMOUS */
-  pool->memory = MAP_FAILED;
+  pool->memory = (uint8_t *) MAP_FAILED;
 #endif /* ! _WIN32 && ! MAP_ANONYMOUS */
   if (MAP_FAILED == pool->memory)
   {
     alloc_size = ROUND_TO_ALIGN (max);
-    pool->memory = malloc (alloc_size);
+    pool->memory = (uint8_t *) malloc (alloc_size);
     if (NULL == pool->memory)
     {
       free (pool);
