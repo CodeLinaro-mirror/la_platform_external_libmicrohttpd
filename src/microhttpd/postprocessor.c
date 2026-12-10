@@ -1202,13 +1202,13 @@ post_process_multipart (struct MHD_PostProcessor *pp,
          globally */
       pp->have = NE_none;
       if (NULL != pp->content_name)
-        pp->have |= NE_content_name;
+        pp->have = (enum NE_State) (pp->have | NE_content_name);
       if (NULL != pp->content_type)
-        pp->have |= NE_content_type;
+        pp->have = (enum NE_State) (pp->have | NE_content_type);
       if (NULL != pp->content_filename)
-        pp->have |= NE_content_filename;
+        pp->have = (enum NE_State) (pp->have | NE_content_filename);
       if (NULL != pp->content_transfer_encoding)
-        pp->have |= NE_content_transfer_encoding;
+        pp->have = (enum NE_State) (pp->have | NE_content_transfer_encoding);
       pp->state = PP_Nested_ProcessEntryHeaders;
       state_changed = 1;
       break;

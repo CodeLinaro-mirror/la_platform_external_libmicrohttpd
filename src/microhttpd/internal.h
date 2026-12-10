@@ -207,6 +207,23 @@ enum MHD_EpollState
   MHD_EPOLL_STATE_ERROR = 128
 } _MHD_FIXED_FLAGS_ENUM;
 
+/**
+ * Set the @a flags in the epoll state pointed to by @a p_state.
+ * The same as "*p_state |= flags", but without compiler warnings.
+ */
+#define MHD_EPOLL_STATE_SET_FLAGS_(p_state,flags) \
+  ((*(p_state)) = (enum MHD_EpollState) \
+                  (((unsigned int) (*(p_state))) | ((unsigned int) (flags))))
+
+/**
+ * Clear the @a flags in the epoll state pointed to by @a p_state.
+ * The same as "*p_state &= ~flags", but without compiler warnings.
+ */
+#define MHD_EPOLL_STATE_CLEAR_FLAGS_(p_state,flags) \
+  ((*(p_state)) = (enum MHD_EpollState) \
+                  (((unsigned int) (*(p_state))) \
+                   & (~((unsigned int) (flags)))))
+
 
 /**
  * What is this connection waiting for?

@@ -856,10 +856,12 @@ urh_from_fdset (struct MHD_UpgradeResponseHandle *urh,
   const MHD_socket mhd_sckt = urh->mhd.socket;
 
   /* Reset read/write ready, preserve error state. */
-  urh->app.celi &= (~((enum MHD_EpollState) MHD_EPOLL_STATE_READ_READY)
-                    & ~((enum MHD_EpollState) MHD_EPOLL_STATE_WRITE_READY));
-  urh->mhd.celi &= (~((enum MHD_EpollState) MHD_EPOLL_STATE_READ_READY)
-                    & ~((enum MHD_EpollState) MHD_EPOLL_STATE_WRITE_READY));
+  MHD_EPOLL_STATE_CLEAR_FLAGS_ (&urh->app.celi,
+                                MHD_EPOLL_STATE_READ_READY
+                                | MHD_EPOLL_STATE_WRITE_READY);
+  MHD_EPOLL_STATE_CLEAR_FLAGS_ (&urh->mhd.celi,
+                                MHD_EPOLL_STATE_READ_READY
+                                | MHD_EPOLL_STATE_WRITE_READY);
 
   mhd_assert (urh->connection->sk_nonblck);
 
@@ -874,17 +876,18 @@ urh_from_fdset (struct MHD_UpgradeResponseHandle *urh,
     if (MHD_SCKT_FD_FITS_FDSET_SETSIZE_ (conn_sckt, NULL, fd_setsize))
     {
       if (FD_ISSET (conn_sckt, (fd_set *) _MHD_DROP_CONST (rs)))
-        urh->app.celi |= MHD_EPOLL_STATE_READ_READY;
+        MHD_EPOLL_STATE_SET_FLAGS_ (&urh->app.celi, MHD_EPOLL_STATE_READ_READY);
       if (FD_ISSET (conn_sckt, (fd_set *) _MHD_DROP_CONST (ws)))
-        urh->app.celi |= MHD_EPOLL_STATE_WRITE_READY;
+        MHD_EPOLL_STATE_SET_FLAGS_ (&urh->app.celi,
+                                    MHD_EPOLL_STATE_WRITE_READY);
       if ((NULL != es) &&
           FD_ISSET (conn_sckt, (fd_set *) _MHD_DROP_CONST (es)))
-        urh->app.celi |= MHD_EPOLL_STATE_ERROR;
+        MHD_EPOLL_STATE_SET_FLAGS_ (&urh->app.celi, MHD_EPOLL_STATE_ERROR);
     }
     else
     { /* Cannot check readiness. Force ready state is safe as socket is non-blocking */
-      urh->app.celi |= MHD_EPOLL_STATE_READ_READY;
-      urh->app.celi |= MHD_EPOLL_STATE_WRITE_READY;
+      MHD_EPOLL_STATE_SET_FLAGS_ (&urh->app.celi, MHD_EPOLL_STATE_READ_READY);
+      MHD_EPOLL_STATE_SET_FLAGS_ (&urh->app.celi, MHD_EPOLL_STATE_WRITE_READY);
     }
   }
   if ((MHD_INVALID_SOCKET != mhd_sckt))
@@ -892,17 +895,18 @@ urh_from_fdset (struct MHD_UpgradeResponseHandle *urh,
     if (MHD_SCKT_FD_FITS_FDSET_SETSIZE_ (mhd_sckt, NULL, fd_setsize))
     {
       if (FD_ISSET (mhd_sckt, (fd_set *) _MHD_DROP_CONST (rs)))
-        urh->mhd.celi |= MHD_EPOLL_STATE_READ_READY;
+        MHD_EPOLL_STATE_SET_FLAGS_ (&urh->mhd.celi, MHD_EPOLL_STATE_READ_READY);
       if (FD_ISSET (mhd_sckt, (fd_set *) _MHD_DROP_CONST (ws)))
-        urh->mhd.celi |= MHD_EPOLL_STATE_WRITE_READY;
+        MHD_EPOLL_STATE_SET_FLAGS_ (&urh->mhd.celi,
+                                    MHD_EPOLL_STATE_WRITE_READY);
       if ((NULL != es) &&
           FD_ISSET (mhd_sckt, (fd_set *) _MHD_DROP_CONST (es)))
-        urh->mhd.celi |= MHD_EPOLL_STATE_ERROR;
+        MHD_EPOLL_STATE_SET_FLAGS_ (&urh->mhd.celi, MHD_EPOLL_STATE_ERROR);
     }
     else
     { /* Cannot check readiness. Force ready state is safe as socket is non-blocking */
-      urh->mhd.celi |= MHD_EPOLL_STATE_READ_READY;
-      urh->mhd.celi |= MHD_EPOLL_STATE_WRITE_READY;
+      MHD_EPOLL_STATE_SET_FLAGS_ (&urh->mhd.celi, MHD_EPOLL_STATE_READ_READY);
+      MHD_EPOLL_STATE_SET_FLAGS_ (&urh->mhd.celi, MHD_EPOLL_STATE_WRITE_READY);
     }
   }
 }
@@ -980,27 +984,33 @@ urh_from_pollfd (struct MHD_UpgradeResponseHandle *urh,
                  struct pollfd p[2])
 {
   /* Reset read/write ready, preserve error state. */
-  urh->app.celi &= (~((enum MHD_EpollState) MHD_EPOLL_STATE_READ_READY)
-                    & ~((enum MHD_EpollState) MHD_EPOLL_STATE_WRITE_READY));
-  urh->mhd.celi &= (~((enum MHD_EpollState) MHD_EPOLL_STATE_READ_READY)
-                    & ~((enum MHD_EpollState) MHD_EPOLL_STATE_WRITE_READY));
+  MHD_EPOLL_STATE_CLEAR_FLAGS_ (&urh->app.celi,
+                                MHD_EPOLL_STATE_READ_READY
+                                | MHD_EPOLL_STATE_WRITE_READY);
+  MHD_EPOLL_STATE_CLEAR_FLAGS_ (&urh->mhd.celi,
+                                MHD_EPOLL_STATE_READ_READY
+                                | MHD_EPOLL_STATE_WRITE_READY);
 
   if (0 != (p[0].revents & POLLIN))
-    urh->app.celi |= MHD_EPOLL_STATE_READ_READY;
+    MHD_EPOLL_STATE_SET_FLAGS_ (&urh->app.celi, MHD_EPOLL_STATE_READ_READY);
   if (0 != (p[0].revents & POLLOUT))
-    urh->app.celi |= MHD_EPOLL_STATE_WRITE_READY;
+    MHD_EPOLL_STATE_SET_FLAGS_ (&urh->app.celi, MHD_EPOLL_STATE_WRITE_READY);
   if (0 != (p[0].revents & POLLHUP))
-    urh->app.celi |= MHD_EPOLL_STATE_READ_READY | MHD_EPOLL_STATE_WRITE_READY;
+    MHD_EPOLL_STATE_SET_FLAGS_ (&urh->app.celi,
+                                MHD_EPOLL_STATE_READ_READY
+                                | MHD_EPOLL_STATE_WRITE_READY);
   if (0 != (p[0].revents & MHD_POLL_REVENTS_ERRROR))
-    urh->app.celi |= MHD_EPOLL_STATE_ERROR;
+    MHD_EPOLL_STATE_SET_FLAGS_ (&urh->app.celi, MHD_EPOLL_STATE_ERROR);
   if (0 != (p[1].revents & POLLIN))
-    urh->mhd.celi |= MHD_EPOLL_STATE_READ_READY;
+    MHD_EPOLL_STATE_SET_FLAGS_ (&urh->mhd.celi, MHD_EPOLL_STATE_READ_READY);
   if (0 != (p[1].revents & POLLOUT))
-    urh->mhd.celi |= MHD_EPOLL_STATE_WRITE_READY;
+    MHD_EPOLL_STATE_SET_FLAGS_ (&urh->mhd.celi, MHD_EPOLL_STATE_WRITE_READY);
   if (0 != (p[1].revents & POLLHUP))
-    urh->mhd.celi |= MHD_EPOLL_STATE_READ_READY | MHD_EPOLL_STATE_WRITE_READY;
+    MHD_EPOLL_STATE_SET_FLAGS_ (&urh->mhd.celi,
+                                MHD_EPOLL_STATE_READ_READY
+                                | MHD_EPOLL_STATE_WRITE_READY);
   if (0 != (p[1].revents & MHD_POLL_REVENTS_ERRROR))
-    urh->mhd.celi |= MHD_EPOLL_STATE_ERROR;
+    MHD_EPOLL_STATE_SET_FLAGS_ (&urh->mhd.celi, MHD_EPOLL_STATE_ERROR);
 }
 
 
@@ -1569,10 +1579,10 @@ process_urh (struct MHD_UpgradeResponseHandle *urh)
     /* Discard any data received form remote. */
     urh->in_buffer_used = 0;
     /* Do not try to push data to application. */
-    urh->mhd.celi &= ~((enum MHD_EpollState) MHD_EPOLL_STATE_WRITE_READY);
+    MHD_EPOLL_STATE_CLEAR_FLAGS_ (&urh->mhd.celi, MHD_EPOLL_STATE_WRITE_READY);
     /* Reading from remote client is not required anymore. */
     urh->in_buffer_size = 0;
-    urh->app.celi &= ~((enum MHD_EpollState) MHD_EPOLL_STATE_READ_READY);
+    MHD_EPOLL_STATE_CLEAR_FLAGS_ (&urh->app.celi, MHD_EPOLL_STATE_READ_READY);
     connection->tls_read_ready = false;
   }
 
@@ -1607,7 +1617,8 @@ process_urh (struct MHD_UpgradeResponseHandle *urh)
       connection->tls_read_ready = false;
       if (GNUTLS_E_INTERRUPTED != res)
       {
-        urh->app.celi &= ~((enum MHD_EpollState) MHD_EPOLL_STATE_READ_READY);
+        MHD_EPOLL_STATE_CLEAR_FLAGS_ (&urh->app.celi,
+                                      MHD_EPOLL_STATE_READ_READY);
         if ((GNUTLS_E_AGAIN != res) ||
             (0 != (MHD_EPOLL_STATE_ERROR & urh->app.celi)))
         {
@@ -1657,7 +1668,8 @@ process_urh (struct MHD_UpgradeResponseHandle *urh)
           ((! MHD_SCKT_ERR_IS_EINTR_ (err)) &&
            (! MHD_SCKT_ERR_IS_LOW_RESOURCES_ (err))))
       {
-        urh->mhd.celi &= ~((enum MHD_EpollState) MHD_EPOLL_STATE_READ_READY);
+        MHD_EPOLL_STATE_CLEAR_FLAGS_ (&urh->mhd.celi,
+                                      MHD_EPOLL_STATE_READ_READY);
         if ((0 == res) ||
             (was_closed) ||
             (0 != (MHD_EPOLL_STATE_ERROR & urh->mhd.celi)) ||
@@ -1676,7 +1688,8 @@ process_urh (struct MHD_UpgradeResponseHandle *urh)
     {
       urh->out_buffer_used += (size_t) res;
       if (buf_size > (size_t) res)
-        urh->mhd.celi &= ~((enum MHD_EpollState) MHD_EPOLL_STATE_READ_READY);
+        MHD_EPOLL_STATE_CLEAR_FLAGS_ (&urh->mhd.celi,
+                                      MHD_EPOLL_STATE_READ_READY);
     }
   }
 
@@ -1700,7 +1713,8 @@ process_urh (struct MHD_UpgradeResponseHandle *urh)
     {
       if (GNUTLS_E_INTERRUPTED != res)
       {
-        urh->app.celi &= ~((enum MHD_EpollState) MHD_EPOLL_STATE_WRITE_READY);
+        MHD_EPOLL_STATE_CLEAR_FLAGS_ (&urh->app.celi,
+                                      MHD_EPOLL_STATE_WRITE_READY);
         if (GNUTLS_E_AGAIN != res)
         {
           /* TLS connection shut down or
@@ -1716,7 +1730,8 @@ process_urh (struct MHD_UpgradeResponseHandle *urh)
           urh->out_buffer_used = 0;
           /* Do not try to pull more data from application. */
           urh->out_buffer_size = 0;
-          urh->mhd.celi &= ~((enum MHD_EpollState) MHD_EPOLL_STATE_READ_READY);
+          MHD_EPOLL_STATE_CLEAR_FLAGS_ (&urh->mhd.celi,
+                                        MHD_EPOLL_STATE_READ_READY);
         }
       }
     }
@@ -1737,10 +1752,11 @@ process_urh (struct MHD_UpgradeResponseHandle *urh)
       /* Unrecoverable error on socket was detected and all
        * pending data was sent to remote. */
       /* Do not try to send to remote anymore. */
-      urh->app.celi &= ~((enum MHD_EpollState) MHD_EPOLL_STATE_WRITE_READY);
+      MHD_EPOLL_STATE_CLEAR_FLAGS_ (&urh->app.celi,
+                                    MHD_EPOLL_STATE_WRITE_READY);
       /* Do not try to pull more data from application. */
       urh->out_buffer_size = 0;
-      urh->mhd.celi &= ~((enum MHD_EpollState) MHD_EPOLL_STATE_READ_READY);
+      MHD_EPOLL_STATE_CLEAR_FLAGS_ (&urh->mhd.celi, MHD_EPOLL_STATE_READ_READY);
     }
   }
 
@@ -1766,7 +1782,8 @@ process_urh (struct MHD_UpgradeResponseHandle *urh)
       if ( (! MHD_SCKT_ERR_IS_EINTR_ (err)) &&
            (! MHD_SCKT_ERR_IS_LOW_RESOURCES_ (err)) )
       {
-        urh->mhd.celi &= ~((enum MHD_EpollState) MHD_EPOLL_STATE_WRITE_READY);
+        MHD_EPOLL_STATE_CLEAR_FLAGS_ (&urh->mhd.celi,
+                                      MHD_EPOLL_STATE_WRITE_READY);
         if (! MHD_SCKT_ERR_IS_EAGAIN_ (err))
         {
           /* Socketpair connection shut down or
@@ -1782,7 +1799,8 @@ process_urh (struct MHD_UpgradeResponseHandle *urh)
           urh->in_buffer_used = 0;
           /* Reading from remote client is not required anymore. */
           urh->in_buffer_size = 0;
-          urh->app.celi &= ~((enum MHD_EpollState) MHD_EPOLL_STATE_READ_READY);
+          MHD_EPOLL_STATE_CLEAR_FLAGS_ (&urh->app.celi,
+                                        MHD_EPOLL_STATE_READ_READY);
           connection->tls_read_ready = false;
         }
       }
@@ -1796,7 +1814,8 @@ process_urh (struct MHD_UpgradeResponseHandle *urh)
                  &urh->in_buffer[res],
                  next_in_buffer_used);
         if (data_size > (size_t) res)
-          urh->mhd.celi &= ~((enum MHD_EpollState) MHD_EPOLL_STATE_WRITE_READY);
+          MHD_EPOLL_STATE_CLEAR_FLAGS_ (&urh->mhd.celi,
+                                        MHD_EPOLL_STATE_WRITE_READY);
       }
       urh->in_buffer_used = next_in_buffer_used;
     }
@@ -1804,10 +1823,11 @@ process_urh (struct MHD_UpgradeResponseHandle *urh)
          (0 != (MHD_EPOLL_STATE_ERROR & urh->mhd.celi)) )
     {
       /* Do not try to push data to application. */
-      urh->mhd.celi &= ~((enum MHD_EpollState) MHD_EPOLL_STATE_WRITE_READY);
+      MHD_EPOLL_STATE_CLEAR_FLAGS_ (&urh->mhd.celi,
+                                    MHD_EPOLL_STATE_WRITE_READY);
       /* Reading from remote client is not required anymore. */
       urh->in_buffer_size = 0;
-      urh->app.celi &= ~((enum MHD_EpollState) MHD_EPOLL_STATE_READ_READY);
+      MHD_EPOLL_STATE_CLEAR_FLAGS_ (&urh->app.celi, MHD_EPOLL_STATE_READ_READY);
       connection->tls_read_ready = false;
     }
   }
@@ -1834,10 +1854,10 @@ process_urh (struct MHD_UpgradeResponseHandle *urh)
     /* Discard any data unsent to remote. */
     urh->out_buffer_used = 0;
     /* Do not try to sent to remote anymore. */
-    urh->app.celi &= ~((enum MHD_EpollState) MHD_EPOLL_STATE_WRITE_READY);
+    MHD_EPOLL_STATE_CLEAR_FLAGS_ (&urh->app.celi, MHD_EPOLL_STATE_WRITE_READY);
     /* Do not try to pull more data from application. */
     urh->out_buffer_size = 0;
-    urh->mhd.celi &= ~((enum MHD_EpollState) MHD_EPOLL_STATE_READ_READY);
+    MHD_EPOLL_STATE_CLEAR_FLAGS_ (&urh->mhd.celi, MHD_EPOLL_STATE_READ_READY);
   }
 
   if (! was_closed && urh->was_closed)
@@ -2842,12 +2862,7 @@ new_connection_prepare_ (struct MHD_Daemon *daemon,
   else
   {
 #ifdef HTTPS_SUPPORT
-#if (GNUTLS_VERSION_NUMBER + 0 >= 0x030500)
-    gnutls_init_flags_t
-#else
-    unsigned int
-#endif
-    flags;
+    unsigned int flags;
 
     flags = GNUTLS_SERVER;
 #if (GNUTLS_VERSION_NUMBER + 0 >= 0x030402)
@@ -3168,16 +3183,18 @@ new_connection_process_ (struct MHD_Daemon *daemon,
             }
             else
             { /* 'socket_fd' has been added to 'epool' */
-              connection->epoll_state |= MHD_EPOLL_STATE_IN_EPOLL_SET;
+              MHD_EPOLL_STATE_SET_FLAGS_ (&connection->epoll_state,
+                                          MHD_EPOLL_STATE_IN_EPOLL_SET);
 
               return MHD_YES;  /* *** Function success exit point *** */
             }
           }
           else
           {
-            connection->epoll_state |= MHD_EPOLL_STATE_READ_READY
-                                       | MHD_EPOLL_STATE_WRITE_READY
-                                       | MHD_EPOLL_STATE_IN_EREADY_EDLL;
+            MHD_EPOLL_STATE_SET_FLAGS_ (&connection->epoll_state,
+                                        MHD_EPOLL_STATE_READ_READY
+                                        | MHD_EPOLL_STATE_WRITE_READY
+                                        | MHD_EPOLL_STATE_IN_EREADY_EDLL);
             EDLL_insert (daemon->eready_head,
                          daemon->eready_tail,
                          connection);
@@ -3448,8 +3465,8 @@ internal_suspend_connection_ (struct MHD_Connection *connection)
       EDLL_remove (daemon->eready_head,
                    daemon->eready_tail,
                    connection);
-      connection->epoll_state &=
-        ~((enum MHD_EpollState) MHD_EPOLL_STATE_IN_EREADY_EDLL);
+      MHD_EPOLL_STATE_CLEAR_FLAGS_ (&connection->epoll_state,
+                                    MHD_EPOLL_STATE_IN_EREADY_EDLL);
     }
     if (0 != (connection->epoll_state & MHD_EPOLL_STATE_IN_EPOLL_SET))
     {
@@ -3458,10 +3475,11 @@ internal_suspend_connection_ (struct MHD_Connection *connection)
                           connection->socket_fd,
                           NULL))
         MHD_PANIC (_ ("Failed to remove FD from epoll set.\n"));
-      connection->epoll_state &=
-        ~((enum MHD_EpollState) MHD_EPOLL_STATE_IN_EPOLL_SET);
+      MHD_EPOLL_STATE_CLEAR_FLAGS_ (&connection->epoll_state,
+                                    MHD_EPOLL_STATE_IN_EPOLL_SET);
     }
-    connection->epoll_state |= MHD_EPOLL_STATE_SUSPENDED;
+    MHD_EPOLL_STATE_SET_FLAGS_ (&connection->epoll_state,
+                                MHD_EPOLL_STATE_SUSPENDED);
   }
 #endif
 #if defined(MHD_USE_POSIX_THREADS) || defined(MHD_USE_W32_THREADS)
@@ -3734,10 +3752,12 @@ resume_suspended_connections (struct MHD_Daemon *daemon)
         EDLL_insert (daemon->eready_head,
                      daemon->eready_tail,
                      pos);
-        pos->epoll_state |= MHD_EPOLL_STATE_IN_EREADY_EDLL   \
-                            | MHD_EPOLL_STATE_READ_READY
-                            | MHD_EPOLL_STATE_WRITE_READY;
-        pos->epoll_state &= ~((enum MHD_EpollState) MHD_EPOLL_STATE_SUSPENDED);
+        MHD_EPOLL_STATE_SET_FLAGS_ (&pos->epoll_state,
+                                    MHD_EPOLL_STATE_IN_EREADY_EDLL
+                                    | MHD_EPOLL_STATE_READ_READY
+                                    | MHD_EPOLL_STATE_WRITE_READY);
+        MHD_EPOLL_STATE_CLEAR_FLAGS_ (&pos->epoll_state,
+                                      MHD_EPOLL_STATE_SUSPENDED);
       }
 #endif
     }
@@ -4302,8 +4322,8 @@ MHD_cleanup_connections (struct MHD_Daemon *daemon)
         EDLL_remove (daemon->eready_head,
                      daemon->eready_tail,
                      pos);
-        pos->epoll_state &=
-          ~((enum MHD_EpollState) MHD_EPOLL_STATE_IN_EREADY_EDLL);
+        MHD_EPOLL_STATE_CLEAR_FLAGS_ (&pos->epoll_state,
+                                      MHD_EPOLL_STATE_IN_EREADY_EDLL);
       }
       if ( (-1 != daemon->epoll_fd) &&
            (0 != (pos->epoll_state & MHD_EPOLL_STATE_IN_EPOLL_SET)) )
@@ -4319,9 +4339,8 @@ MHD_cleanup_connections (struct MHD_Daemon *daemon)
                             pos->socket_fd,
                             NULL))
           MHD_PANIC (_ ("Failed to remove FD from epoll set.\n"));
-        pos->epoll_state &=
-          ~((enum MHD_EpollState)
-            MHD_EPOLL_STATE_IN_EPOLL_SET);
+        MHD_EPOLL_STATE_CLEAR_FLAGS_ (&pos->epoll_state,
+                                      MHD_EPOLL_STATE_IN_EPOLL_SET);
       }
     }
 #endif
@@ -5643,15 +5662,17 @@ run_epoll_for_upgrade (struct MHD_Daemon *daemon)
       /* Update ueh state based on what is ready according to epoll() */
       if (0 != (events[i].events & EPOLLIN))
       {
-        ueh->celi |= MHD_EPOLL_STATE_READ_READY;
+        MHD_EPOLL_STATE_SET_FLAGS_ (&ueh->celi, MHD_EPOLL_STATE_READ_READY);
       }
       if (0 != (events[i].events & EPOLLOUT))
       {
-        ueh->celi |= MHD_EPOLL_STATE_WRITE_READY;
+        MHD_EPOLL_STATE_SET_FLAGS_ (&ueh->celi, MHD_EPOLL_STATE_WRITE_READY);
       }
       if (0 != (events[i].events & EPOLLHUP))
       {
-        ueh->celi |= MHD_EPOLL_STATE_READ_READY | MHD_EPOLL_STATE_WRITE_READY;
+        MHD_EPOLL_STATE_SET_FLAGS_ (&ueh->celi,
+                                    MHD_EPOLL_STATE_READ_READY
+                                    | MHD_EPOLL_STATE_WRITE_READY);
       }
 
       if ( (0 == (ueh->celi & MHD_EPOLL_STATE_ERROR)) &&
@@ -5659,7 +5680,7 @@ run_epoll_for_upgrade (struct MHD_Daemon *daemon)
       {
         /* Process new error state only one time and avoid continuously
          * marking this connection as 'ready'. */
-        ueh->celi |= MHD_EPOLL_STATE_ERROR;
+        MHD_EPOLL_STATE_SET_FLAGS_ (&ueh->celi, MHD_EPOLL_STATE_ERROR);
         new_err_state = true;
       }
       if (! urh->in_eready_list)
@@ -5923,20 +5944,22 @@ MHD_epoll (struct MHD_Daemon *daemon,
       /* normal processing: update read/write data */
       if (0 != (events[i].events & (EPOLLPRI | EPOLLERR | EPOLLHUP)))
       {
-        pos->epoll_state |= MHD_EPOLL_STATE_ERROR;
+        MHD_EPOLL_STATE_SET_FLAGS_ (&pos->epoll_state, MHD_EPOLL_STATE_ERROR);
         if (0 == (pos->epoll_state & MHD_EPOLL_STATE_IN_EREADY_EDLL))
         {
           EDLL_insert (daemon->eready_head,
                        daemon->eready_tail,
                        pos);
-          pos->epoll_state |= MHD_EPOLL_STATE_IN_EREADY_EDLL;
+          MHD_EPOLL_STATE_SET_FLAGS_ (&pos->epoll_state,
+                                      MHD_EPOLL_STATE_IN_EREADY_EDLL);
         }
       }
       else
       {
         if (0 != (events[i].events & EPOLLIN))
         {
-          pos->epoll_state |= MHD_EPOLL_STATE_READ_READY;
+          MHD_EPOLL_STATE_SET_FLAGS_ (&pos->epoll_state,
+                                      MHD_EPOLL_STATE_READ_READY);
           if ( ( (0 != (MHD_EVENT_LOOP_INFO_READ & pos->event_loop_info)) ||
                  (pos->read_buffer_size > pos->read_buffer_offset) ) &&
                (0 == (pos->epoll_state & MHD_EPOLL_STATE_IN_EREADY_EDLL) ) )
@@ -5944,19 +5967,22 @@ MHD_epoll (struct MHD_Daemon *daemon,
             EDLL_insert (daemon->eready_head,
                          daemon->eready_tail,
                          pos);
-            pos->epoll_state |= MHD_EPOLL_STATE_IN_EREADY_EDLL;
+            MHD_EPOLL_STATE_SET_FLAGS_ (&pos->epoll_state,
+                                        MHD_EPOLL_STATE_IN_EREADY_EDLL);
           }
         }
         if (0 != (events[i].events & EPOLLOUT))
         {
-          pos->epoll_state |= MHD_EPOLL_STATE_WRITE_READY;
+          MHD_EPOLL_STATE_SET_FLAGS_ (&pos->epoll_state,
+                                      MHD_EPOLL_STATE_WRITE_READY);
           if ( (MHD_EVENT_LOOP_INFO_WRITE == pos->event_loop_info) &&
                (0 == (pos->epoll_state & MHD_EPOLL_STATE_IN_EREADY_EDLL) ) )
           {
             EDLL_insert (daemon->eready_head,
                          daemon->eready_tail,
                          pos);
-            pos->epoll_state |= MHD_EPOLL_STATE_IN_EREADY_EDLL;
+            MHD_EPOLL_STATE_SET_FLAGS_ (&pos->epoll_state,
+                                        MHD_EPOLL_STATE_IN_EREADY_EDLL);
           }
         }
       }
@@ -6036,8 +6062,8 @@ MHD_epoll (struct MHD_Daemon *daemon,
         EDLL_remove (daemon->eready_head,
                      daemon->eready_tail,
                      pos);
-        pos->epoll_state &=
-          ~((enum MHD_EpollState) MHD_EPOLL_STATE_IN_EREADY_EDLL);
+        MHD_EPOLL_STATE_CLEAR_FLAGS_ (&pos->epoll_state,
+                                      MHD_EPOLL_STATE_IN_EREADY_EDLL);
       }
     }
   }
@@ -7965,7 +7991,7 @@ MHD_start_daemon_va (unsigned int flags,
   pflags = &eflags;
 
   if (0 != (*pflags & MHD_USE_THREAD_PER_CONNECTION))
-    *pflags |= MHD_USE_INTERNAL_POLLING_THREAD; /* Force enable, log warning later if needed */
+    *pflags = (enum MHD_FLAG) (*pflags | MHD_USE_INTERNAL_POLLING_THREAD); /* Force enable, log warning later if needed */
 
 #ifndef HAVE_INET6
   if (0 != (*pflags & MHD_USE_IPv6))
@@ -7990,7 +8016,7 @@ MHD_start_daemon_va (unsigned int flags,
   if (0 != (*pflags & MHD_ALLOW_UPGRADE))
   {
 #ifdef UPGRADE_SUPPORT
-    *pflags |= MHD_ALLOW_SUSPEND_RESUME;
+    *pflags = (enum MHD_FLAG) (*pflags | MHD_ALLOW_SUSPEND_RESUME);
 #else  /* ! UPGRADE_SUPPORT */
     return NULL;
 #endif /* ! UPGRADE_SUPPORT */
@@ -8026,28 +8052,28 @@ MHD_start_daemon_va (unsigned int flags,
   {
 #if defined(EPOLL_SUPPORT) && defined(HAVE_POLL)
     if (0 != (*pflags & MHD_USE_THREAD_PER_CONNECTION))
-      *pflags |= MHD_USE_POLL;
+      *pflags = (enum MHD_FLAG) (*pflags | MHD_USE_POLL);
     else
-      *pflags |= MHD_USE_EPOLL; /* Including "external select" mode */
+      *pflags = (enum MHD_FLAG) (*pflags | MHD_USE_EPOLL); /* Including "external select" mode */
 #elif defined(HAVE_POLL)
     if (0 != (*pflags & MHD_USE_INTERNAL_POLLING_THREAD))
-      *pflags |= MHD_USE_POLL; /* Including thread-per-connection */
+      *pflags = (enum MHD_FLAG) (*pflags | MHD_USE_POLL); /* Including thread-per-connection */
 #elif defined(EPOLL_SUPPORT)
     if (0 == (*pflags & MHD_USE_THREAD_PER_CONNECTION))
-      *pflags |= MHD_USE_EPOLL; /* Including "external select" mode */
+      *pflags = (enum MHD_FLAG) (*pflags | MHD_USE_EPOLL); /* Including "external select" mode */
 #else
     /* No choice: use select() for any mode - do not modify flags */
 #endif
   }
 
   if (0 != (*pflags & MHD_USE_NO_THREAD_SAFETY))
-    *pflags = (*pflags & ~((enum MHD_FLAG) MHD_USE_ITC)); /* useless in single-threaded environment */
+    *pflags = (enum MHD_FLAG) (*pflags & ~((enum MHD_FLAG) MHD_USE_ITC)); /* useless in single-threaded environment */
   else if (0 != (*pflags & MHD_USE_INTERNAL_POLLING_THREAD))
   {
 #ifdef HAVE_LISTEN_SHUTDOWN
     if (0 != (*pflags & MHD_USE_NO_LISTEN_SOCKET))
 #endif
-    *pflags |= MHD_USE_ITC;       /* yes, must use ITC to signal thread */
+    *pflags = (enum MHD_FLAG) (*pflags | MHD_USE_ITC);       /* yes, must use ITC to signal thread */
   }
 
   if (NULL == (daemon = (struct MHD_Daemon *)
@@ -8197,7 +8223,7 @@ MHD_start_daemon_va (unsigned int flags,
   if (MHD_D_IS_USING_THREAD_PER_CONN_ (daemon)
       && ((NULL != daemon->notify_completed)
           || (NULL != daemon->notify_connection)) )
-    *pflags |= MHD_USE_ITC; /* requires ITC */
+    *pflags = (enum MHD_FLAG) (*pflags | MHD_USE_ITC); /* requires ITC */
 
 #ifdef _DEBUG
 #ifdef HAVE_MESSAGES
@@ -8452,7 +8478,7 @@ MHD_start_daemon_va (unsigned int flags,
 #endif /* ! MHD_USE_GETSOCKNAME */
           daemon->port = sa6_port;
           domain = PF_INET6;
-          *pflags |= ((enum MHD_FLAG) MHD_USE_IPv6);
+          *pflags = (enum MHD_FLAG) (*pflags | MHD_USE_IPv6);
         }
         break;
 #endif /* HAVE_INET6 */
@@ -8792,7 +8818,7 @@ MHD_start_daemon_va (unsigned int flags,
           break;
 #ifdef HAVE_INET6
         case AF_INET6:
-          *pflags |= MHD_USE_IPv6;
+          *pflags = (enum MHD_FLAG) (*pflags | MHD_USE_IPv6);
           daemon->listen_is_unix = _MHD_NO;
           break;
 #endif /* HAVE_INET6 */

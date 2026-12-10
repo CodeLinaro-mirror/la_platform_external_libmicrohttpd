@@ -504,8 +504,9 @@ add_response_header_connection (struct MHD_Response *response,
         new_hdr->value_size = pos;
         new_hdr->kind = MHD_HEADER_KIND;
         if (value_has_close)
-          response->flags_auto = (MHD_RAF_HAS_CONNECTION_HDR
-                                  | MHD_RAF_HAS_CONNECTION_CLOSE);
+          response->flags_auto =
+            (enum MHD_ResponseAutoFlags) (MHD_RAF_HAS_CONNECTION_HDR
+                                          | MHD_RAF_HAS_CONNECTION_CLOSE);
         else
           response->flags_auto = MHD_RAF_HAS_CONNECTION_HDR;
         _MHD_insert_header_first (response, new_hdr);
@@ -522,7 +523,9 @@ add_response_header_connection (struct MHD_Response *response,
   hdr->value = buf;
   hdr->value_size = pos;
   if (value_has_close && ! already_has_close)
-    response->flags_auto |= MHD_RAF_HAS_CONNECTION_CLOSE;
+    response->flags_auto =
+      (enum MHD_ResponseAutoFlags) (response->flags_auto
+                                    | MHD_RAF_HAS_CONNECTION_CLOSE);
   return MHD_YES;
 }
 
@@ -560,9 +563,11 @@ del_response_header_connection (struct MHD_Response *response,
     free (hdr->value);
     free (hdr->header);
     free (hdr);
-    response->flags_auto &=
-      ~((enum MHD_ResponseAutoFlags) MHD_RAF_HAS_CONNECTION_HDR
-        | (enum MHD_ResponseAutoFlags) MHD_RAF_HAS_CONNECTION_CLOSE);
+    response->flags_auto =
+      (enum MHD_ResponseAutoFlags)
+      (response->flags_auto
+       & ~((enum MHD_ResponseAutoFlags) MHD_RAF_HAS_CONNECTION_HDR
+           | (enum MHD_ResponseAutoFlags) MHD_RAF_HAS_CONNECTION_CLOSE));
   }
   else
   {
@@ -570,8 +575,10 @@ del_response_header_connection (struct MHD_Response *response,
     if ((0 != (response->flags_auto
                & ((enum MHD_ResponseAutoFlags) MHD_RAF_HAS_CONNECTION_CLOSE)))
         && ! connection_value_has_close (hdr->value, hdr->value_size))
-      response->flags_auto &=
-        ~((enum MHD_ResponseAutoFlags) MHD_RAF_HAS_CONNECTION_CLOSE);
+      response->flags_auto =
+        (enum MHD_ResponseAutoFlags)
+        (response->flags_auto
+         & ~((enum MHD_ResponseAutoFlags) MHD_RAF_HAS_CONNECTION_CLOSE));
   }
   return MHD_YES;
 }
@@ -651,7 +658,9 @@ MHD_add_response_header (struct MHD_Response *response,
                                       header,
                                       content))
     {
-      response->flags_auto |= MHD_RAF_HAS_TRANS_ENC_CHUNKED;
+      response->flags_auto =
+        (enum MHD_ResponseAutoFlags) (response->flags_auto
+                                      | MHD_RAF_HAS_TRANS_ENC_CHUNKED);
       return MHD_YES;
     }
     return MHD_NO;
@@ -682,7 +691,9 @@ MHD_add_response_header (struct MHD_Response *response,
                                       content))
       return MHD_NO;
 
-    response->flags_auto |= MHD_RAF_HAS_DATE_HDR;
+    response->flags_auto =
+      (enum MHD_ResponseAutoFlags) (response->flags_auto
+                                    | MHD_RAF_HAS_DATE_HDR);
 
     if (NULL != old_hdr)
     {
@@ -715,7 +726,9 @@ MHD_add_response_header (struct MHD_Response *response,
                                         header,
                                         content))
       {
-        response->flags_auto |= MHD_RAF_HAS_CONTENT_LENGTH;
+        response->flags_auto =
+          (enum MHD_ResponseAutoFlags) (response->flags_auto
+                                        | MHD_RAF_HAS_CONTENT_LENGTH);
         return MHD_YES;
       }
     }
@@ -804,15 +817,19 @@ MHD_del_response_header (struct MHD_Response *response,
              MHD_str_equal_caseless_bin_n_ (header,
                                             MHD_HTTP_HEADER_TRANSFER_ENCODING,
                                             header_len) )
-          response->flags_auto &=
-            ~((enum MHD_ResponseAutoFlags) MHD_RAF_HAS_TRANS_ENC_CHUNKED);
+          response->flags_auto =
+            (enum MHD_ResponseAutoFlags)
+            (response->flags_auto
+             & ~((enum MHD_ResponseAutoFlags) MHD_RAF_HAS_TRANS_ENC_CHUNKED));
         else if ( (MHD_STATICSTR_LEN_ (MHD_HTTP_HEADER_DATE) ==
                    header_len) &&
                   MHD_str_equal_caseless_bin_n_ (header,
                                                  MHD_HTTP_HEADER_DATE,
                                                  header_len) )
-          response->flags_auto &=
-            ~((enum MHD_ResponseAutoFlags) MHD_RAF_HAS_DATE_HDR);
+          response->flags_auto =
+            (enum MHD_ResponseAutoFlags)
+            (response->flags_auto
+             & ~((enum MHD_ResponseAutoFlags) MHD_RAF_HAS_DATE_HDR));
         else if ( (MHD_STATICSTR_LEN_ (MHD_HTTP_HEADER_CONTENT_LENGTH) ==
                    header_len) &&
                   MHD_str_equal_caseless_bin_n_ (
@@ -825,8 +842,10 @@ MHD_del_response_header (struct MHD_Response *response,
                                               MHD_HEADER_KIND,
                                               MHD_HTTP_HEADER_CONTENT_LENGTH,
                                               header_len))
-            response->flags_auto &=
-              ~((enum MHD_ResponseAutoFlags) MHD_RAF_HAS_CONTENT_LENGTH);
+            response->flags_auto =
+              (enum MHD_ResponseAutoFlags)
+              (response->flags_auto
+               & ~((enum MHD_ResponseAutoFlags) MHD_RAF_HAS_CONTENT_LENGTH));
         }
       }
       free (pos->header);
@@ -1094,7 +1113,7 @@ MHD_set_response_options (struct MHD_Response *response,
   response->flags = flags;
 
   va_start (ap, flags);
-  while (MHD_RO_END != (ro = va_arg (ap, enum MHD_ResponseOptions)))
+  while (MHD_RO_END != (ro = (enum MHD_ResponseOptions) va_arg (ap, int)))
   {
     switch (ro)
     {

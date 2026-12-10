@@ -801,8 +801,8 @@ recv_param_adapter (struct MHD_Connection *connection,
     {
 #ifdef EPOLL_SUPPORT
       /* Got EAGAIN --- no longer read-ready */
-      connection->epoll_state &=
-        ~((enum MHD_EpollState) MHD_EPOLL_STATE_READ_READY);
+      MHD_EPOLL_STATE_CLEAR_FLAGS_ (&connection->epoll_state,
+                                    MHD_EPOLL_STATE_READ_READY);
 #endif /* EPOLL_SUPPORT */
       return MHD_ERR_AGAIN_;
     }
@@ -825,8 +825,8 @@ recv_param_adapter (struct MHD_Connection *connection,
   }
 #ifdef EPOLL_SUPPORT
   else if (i > (size_t) ret)
-    connection->epoll_state &=
-      ~((enum MHD_EpollState) MHD_EPOLL_STATE_READ_READY);
+    MHD_EPOLL_STATE_CLEAR_FLAGS_ (&connection->epoll_state,
+                                  MHD_EPOLL_STATE_READ_READY);
 #endif /* EPOLL_SUPPORT */
   return ret;
 }
@@ -3084,7 +3084,8 @@ transmit_error_response_len (struct MHD_Connection *connection,
     iret = MHD_add_response_entry_no_alloc_ (response,
                                              MHD_HEADER_KIND,
                                              header_name, header_name_len,
-                                             header_value, header_value_len);
+                                             header_value, header_value_len)
+           ? MHD_YES : MHD_NO;
     if (MHD_NO == iret)
     {
       free (header_name);
@@ -8109,7 +8110,8 @@ MHD_connection_epoll_update_ (struct MHD_Connection *connection)
     EDLL_insert (daemon->eready_head,
                  daemon->eready_tail,
                  connection);
-    connection->epoll_state |= MHD_EPOLL_STATE_IN_EREADY_EDLL;
+    MHD_EPOLL_STATE_SET_FLAGS_ (&connection->epoll_state,
+                                MHD_EPOLL_STATE_IN_EREADY_EDLL);
   }
 
   if ( (0 == (connection->epoll_state & MHD_EPOLL_STATE_IN_EPOLL_SET)) &&
@@ -8139,7 +8141,8 @@ MHD_connection_epoll_update_ (struct MHD_Connection *connection)
       cleanup_connection (connection);
       return MHD_NO;
     }
-    connection->epoll_state |= MHD_EPOLL_STATE_IN_EPOLL_SET;
+    MHD_EPOLL_STATE_SET_FLAGS_ (&connection->epoll_state,
+                                MHD_EPOLL_STATE_IN_EPOLL_SET);
   }
   return MHD_YES;
 }

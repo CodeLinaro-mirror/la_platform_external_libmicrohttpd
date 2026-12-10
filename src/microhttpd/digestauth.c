@@ -245,10 +245,13 @@ digest_get_hash_size (enum MHD_DigestAuthAlgo3 algo3)
 #endif /* MHD_SHA256_SUPPORT */
 #endif /* MHD_SHA512_256_SUPPORT */
   /* Only one algorithm must be specified */
-  mhd_assert (1 == \
-              (((0 != (algo3 & MHD_DIGEST_BASE_ALGO_MD5)) ? 1 : 0)   \
-               + ((0 != (algo3 & MHD_DIGEST_BASE_ALGO_SHA256)) ? 1 : 0)   \
-               + ((0 != (algo3 & MHD_DIGEST_BASE_ALGO_SHA512_256)) ? 1 : 0)));
+  mhd_assert (1 ==
+              (((0 != (((unsigned int) algo3)
+                       & MHD_DIGEST_BASE_ALGO_MD5)) ? 1 : 0)
+               + ((0 != (((unsigned int) algo3)
+                         & MHD_DIGEST_BASE_ALGO_SHA256)) ? 1 : 0)
+               + ((0 != (((unsigned int) algo3)
+                         & MHD_DIGEST_BASE_ALGO_SHA512_256)) ? 1 : 0)));
 #ifdef MHD_MD5_SUPPORT
   if (0 != (((unsigned int) algo3)
             & ((unsigned int) MHD_DIGEST_BASE_ALGO_MD5)))
@@ -3303,9 +3306,12 @@ MHD_digest_auth_check_digest3 (struct MHD_Connection *connection,
                                enum MHD_DigestAuthMultiQOP mqop,
                                enum MHD_DigestAuthMultiAlgo3 malgo3)
 {
-  if (1 != (((0 != (malgo3 & MHD_DIGEST_BASE_ALGO_MD5)) ? 1 : 0)
-            + ((0 != (malgo3 & MHD_DIGEST_BASE_ALGO_SHA256)) ? 1 : 0)
-            + ((0 != (malgo3 & MHD_DIGEST_BASE_ALGO_SHA512_256)) ? 1 : 0)))
+  if (1 != (((0 != (((unsigned int) malgo3)
+                    & MHD_DIGEST_BASE_ALGO_MD5)) ? 1 : 0)
+            + ((0 != (((unsigned int) malgo3)
+                      & MHD_DIGEST_BASE_ALGO_SHA256)) ? 1 : 0)
+            + ((0 != (((unsigned int) malgo3)
+                      & MHD_DIGEST_BASE_ALGO_SHA512_256)) ? 1 : 0)))
     MHD_PANIC (_ ("Wrong 'malgo3' value, only one base hashing algorithm " \
                   "(MD5, SHA-256 or SHA-512/256) must be specified, " \
                   "API violation"));

@@ -188,7 +188,7 @@ MHD_connection_set_nodelay_state_ (struct MHD_Connection *connection,
                        (const void *) (nodelay_state ? &on_val : &off_val),
                        sizeof (off_val)))
   {
-    connection->sk_nodelay = nodelay_state;
+    connection->sk_nodelay = nodelay_state ? _MHD_ON : _MHD_OFF;
     return true;
   }
 
@@ -257,7 +257,7 @@ MHD_connection_set_cork_state_ (struct MHD_Connection *connection,
                        (const void *) (cork_state ? &on_val : &off_val),
                        sizeof (off_val)))
   {
-    connection->sk_corked = cork_state;
+    connection->sk_corked = cork_state ? _MHD_ON : _MHD_OFF;
     return true;
   }
 
@@ -785,8 +785,8 @@ MHD_send_data_ (struct MHD_Connection *connection,
     if (GNUTLS_E_AGAIN == ret)
     {
 #ifdef EPOLL_SUPPORT
-      connection->epoll_state &=
-        ~((enum MHD_EpollState) MHD_EPOLL_STATE_WRITE_READY);
+      MHD_EPOLL_STATE_CLEAR_FLAGS_ (&connection->epoll_state,
+                                    MHD_EPOLL_STATE_WRITE_READY);
 #endif
       return MHD_ERR_AGAIN_;
     }
@@ -856,8 +856,8 @@ MHD_send_data_ (struct MHD_Connection *connection,
       {
 #ifdef EPOLL_SUPPORT
         /* EAGAIN, no longer write-ready */
-        connection->epoll_state &=
-          ~((enum MHD_EpollState) MHD_EPOLL_STATE_WRITE_READY);
+        MHD_EPOLL_STATE_CLEAR_FLAGS_ (&connection->epoll_state,
+                                      MHD_EPOLL_STATE_WRITE_READY);
 #endif /* EPOLL_SUPPORT */
         return MHD_ERR_AGAIN_;
       }
@@ -882,8 +882,8 @@ MHD_send_data_ (struct MHD_Connection *connection,
     }
 #ifdef EPOLL_SUPPORT
     else if (buffer_size > (size_t) ret)
-      connection->epoll_state &=
-        ~((enum MHD_EpollState) MHD_EPOLL_STATE_WRITE_READY);
+      MHD_EPOLL_STATE_CLEAR_FLAGS_ (&connection->epoll_state,
+                                    MHD_EPOLL_STATE_WRITE_READY);
 #endif /* EPOLL_SUPPORT */
   }
 
@@ -1102,8 +1102,8 @@ MHD_send_hdr_and_body_ (struct MHD_Connection *connection,
     {
 #ifdef EPOLL_SUPPORT
       /* EAGAIN, no longer write-ready */
-      connection->epoll_state &=
-        ~((enum MHD_EpollState) MHD_EPOLL_STATE_WRITE_READY);
+      MHD_EPOLL_STATE_CLEAR_FLAGS_ (&connection->epoll_state,
+                                    MHD_EPOLL_STATE_WRITE_READY);
 #endif /* EPOLL_SUPPORT */
       return MHD_ERR_AGAIN_;
     }
@@ -1128,8 +1128,8 @@ MHD_send_hdr_and_body_ (struct MHD_Connection *connection,
   }
 #ifdef EPOLL_SUPPORT
   else if ((header_size + body_size) > (size_t) ret)
-    connection->epoll_state &=
-      ~((enum MHD_EpollState) MHD_EPOLL_STATE_WRITE_READY);
+    MHD_EPOLL_STATE_CLEAR_FLAGS_ (&connection->epoll_state,
+                                  MHD_EPOLL_STATE_WRITE_READY);
 #endif /* EPOLL_SUPPORT */
 
   /* If there is a need to push the data from network buffers
@@ -1261,8 +1261,8 @@ MHD_send_sendfile_ (struct MHD_Connection *connection)
     {
 #ifdef EPOLL_SUPPORT
       /* EAGAIN --- no longer write-ready */
-      connection->epoll_state &=
-        ~((enum MHD_EpollState) MHD_EPOLL_STATE_WRITE_READY);
+      MHD_EPOLL_STATE_CLEAR_FLAGS_ (&connection->epoll_state,
+                                    MHD_EPOLL_STATE_WRITE_READY);
 #endif /* EPOLL_SUPPORT */
       return MHD_ERR_AGAIN_;
     }
@@ -1297,8 +1297,8 @@ MHD_send_sendfile_ (struct MHD_Connection *connection)
   }
 #ifdef EPOLL_SUPPORT
   else if ((send_size > (size_t) ret) && (0 != ret))
-    connection->epoll_state &=
-      ~((enum MHD_EpollState) MHD_EPOLL_STATE_WRITE_READY);
+    MHD_EPOLL_STATE_CLEAR_FLAGS_ (&connection->epoll_state,
+                                  MHD_EPOLL_STATE_WRITE_READY);
 #endif /* EPOLL_SUPPORT */
 #elif defined(HAVE_FREEBSD_SENDFILE)
 #ifdef SF_FLAGS
@@ -1517,8 +1517,8 @@ send_iov_nontls (struct MHD_Connection *connection,
     {
 #ifdef EPOLL_SUPPORT
       /* EAGAIN --- no longer write-ready */
-      connection->epoll_state &=
-        ~((enum MHD_EpollState) MHD_EPOLL_STATE_WRITE_READY);
+      MHD_EPOLL_STATE_CLEAR_FLAGS_ (&connection->epoll_state,
+                                    MHD_EPOLL_STATE_WRITE_READY);
 #endif /* EPOLL_SUPPORT */
       return MHD_ERR_AGAIN_;
     }
@@ -1550,8 +1550,8 @@ send_iov_nontls (struct MHD_Connection *connection,
     post_send_setopt (connection, true, push_data);
 #ifdef EPOLL_SUPPORT
   else
-    connection->epoll_state &=
-      ~((enum MHD_EpollState) MHD_EPOLL_STATE_WRITE_READY);
+    MHD_EPOLL_STATE_CLEAR_FLAGS_ (&connection->epoll_state,
+                                  MHD_EPOLL_STATE_WRITE_READY);
 #endif /* EPOLL_SUPPORT */
 
   return res;
