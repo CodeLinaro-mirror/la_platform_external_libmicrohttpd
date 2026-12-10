@@ -2385,7 +2385,7 @@ When creating this type of response, the ``Connection: Upgrade''
 header will be set automatically for you.  MHD requires that you
 additionally set an ``Upgrade:'' header.  The ``Upgrade'' header
 must simply exist, the specific value is completely up to the
-application.
+application.  Without it, @code{MHD_queue_response} fails.
 
 @end deftypefun
 

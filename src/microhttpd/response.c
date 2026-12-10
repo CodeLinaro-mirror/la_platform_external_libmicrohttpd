@@ -2363,11 +2363,14 @@ MHD_response_execute_upgrade_ (struct MHD_Response *response,
  * cannot be generated; instead, MHD will always produce "HTTP/1.1 101
  * Switching Protocols" (if the response code 101 is used).
  *
+ * The "Connection: Upgrade" header is added automatically.  The application
+ * must add the "Upgrade" header, otherwise #MHD_queue_response() fails.
+ *
  * As usual, the response object can be extended with header
  * information and then be used any number of times (as long as the
  * header information is not connection-specific).
  *
- * @param upgrade_handler function to call with the 'upgraded' socket
+ * @param upgrade_handler function to call with the "upgraded" socket
  * @param upgrade_handler_cls closure for @a upgrade_handler
  * @return NULL on error (i.e. invalid arguments, out of memory)
  */

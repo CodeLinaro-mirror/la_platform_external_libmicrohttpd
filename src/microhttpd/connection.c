@@ -8490,6 +8490,21 @@ MHD_queue_response (struct MHD_Connection *connection,
 #endif
       return MHD_NO;
     }
+    /* RFC 9110, Section 15.2.2: the server MUST generate the "Upgrade"
+       header field in the 101 response */
+    if (NULL == MHD_get_response_element_n_ (response,
+                                             MHD_HEADER_KIND,
+                                             MHD_HTTP_HEADER_UPGRADE,
+                                             MHD_STATICSTR_LEN_ ( \
+                                               MHD_HTTP_HEADER_UPGRADE)))
+    {
+#ifdef HAVE_MESSAGES
+      MHD_DLOG (daemon,
+                _ ("Application used invalid response" \
+                   " without \"Upgrade\" header!\n"));
+#endif
+      return MHD_NO;
+    }
     if (! MHD_IS_HTTP_VER_1_1_COMPAT (connection->rq.http_ver))
     {
 #ifdef HAVE_MESSAGES

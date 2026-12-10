@@ -101,7 +101,7 @@ MHD_C_DECLRATIONS_START_HERE_
  * they are parsed as decimal numbers.
  * Example: 0x01093001 = 1.9.30-1.
  */
-#define MHD_VERSION 0x01001114
+#define MHD_VERSION 0x01001115
 
 /* If generic headers don't work on your platform, include headers
    which define 'va_list', 'size_t', 'ssize_t', 'intptr_t', 'off_t',
@@ -4566,6 +4566,9 @@ typedef void
  * way as the header "HTTP/1.1 101 WebSocket Protocol Handshake"
  * cannot be generated; instead, MHD will always produce "HTTP/1.1 101
  * Switching Protocols" (if the response code 101 is used).
+ *
+ * The "Connection: Upgrade" header is added automatically.  The application
+ * must add the "Upgrade" header, otherwise #MHD_queue_response() fails.
  *
  * As usual, the response object can be extended with header
  * information and then be used any number of times (as long as the
