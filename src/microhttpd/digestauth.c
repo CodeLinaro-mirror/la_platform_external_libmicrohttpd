@@ -4058,6 +4058,9 @@ MHD_queue_auth_required_response3 (struct MHD_Connection *connection,
   char *buf_ptr;
   enum MHD_Result ret;
 
+  if (NULL == response)
+    return MHD_NO;
+
   buf_ptr = NULL;
   digest_setup_zero (&da);
   ret = queue_auth_required_response3_inner (connection,
