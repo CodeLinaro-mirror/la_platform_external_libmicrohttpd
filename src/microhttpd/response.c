@@ -174,7 +174,9 @@ MHD_add_response_entry_no_alloc_ (struct MHD_Response *response,
 {
   struct MHD_HTTP_Res_Header *hdr;
 
+  mhd_assert (NULL != name);
   mhd_assert (0 != name_len);
+  mhd_assert (NULL != value);
   if (NULL == (hdr = (struct MHD_HTTP_Res_Header *)
                      MHD_calloc_ (1, sizeof (struct MHD_HTTP_Res_Header))))
     return false;
@@ -215,7 +217,9 @@ MHD_add_response_entry_no_check_ (struct MHD_Response *response,
   char *name_malloced;
   char *value_malloced;
 
+  mhd_assert (NULL != name);
   mhd_assert (0 != name_len);
+  mhd_assert (NULL != value);
   name_malloced = (char *) malloc (name_len + 1);
   if (NULL == name_malloced)
     return false;
@@ -243,25 +247,30 @@ MHD_add_response_entry_no_check_ (struct MHD_Response *response,
 
 
 /**
- * Add a header or footer line to the response.
+ * Perform the basic checks of the response header or footer data.
  *
- * @param name the header name to add, does not need to be zero-terminated
+ * Only the following is checked: the @a name is not empty and has no tab,
+ * space, colon, CR or LF characters, the @a value has no CR or LF characters.
+ * Other characters not allowed in field names (RFC 9110, Section 5.1) are
+ * not rejected.
+ *
+ * @param name the header name, does not need to be zero-terminated,
+ *             must not be NULL
  * @param name_len the length of the @a name
- * @param value the header value to add, does not need to be zero-terminated
+ * @param value the header value, does not need to be zero-terminated,
+ *              must not be NULL
  * @param value_len the length of the @a value
- * @return false on error (out-of-memory, invalid name or value),
- *         true if succeed
+ * @return false if any of the checks has failed,
+ *         true otherwise
  */
 static bool
-add_response_entry_n (struct MHD_Response *response,
-                      enum MHD_ValueKind kind,
-                      const char *name,
+is_response_entry_ok (const char *name,
                       size_t name_len,
                       const char *value,
                       size_t value_len)
 {
-  if (NULL == response)
-    return false;
+  mhd_assert (NULL != name);
+  mhd_assert (NULL != value);
   if (0 == name_len)
     return false;
   if (NULL != memchr (name, '\t', name_len))
@@ -279,34 +288,7 @@ add_response_entry_n (struct MHD_Response *response,
   if (NULL != memchr (value, '\n', value_len))
     return false;
 
-  return MHD_add_response_entry_no_check_ (response, kind, name, name_len,
-                                           value, value_len);
-}
-
-
-/**
- * Add a header or footer line to the response.
- *
- * @param response response to add a header to
- * @param kind header or footer
- * @param name the header name to add
- * @param value the header value to add
- * @return #MHD_NO on error (i.e. invalid name or value format).
- */
-static enum MHD_Result
-add_response_entry (struct MHD_Response *response,
-                    enum MHD_ValueKind kind,
-                    const char *name,
-                    const char *value)
-{
-  size_t name_len;
-  size_t value_len;
-
-  name_len = strlen (name);
-  value_len = strlen (value);
-  return add_response_entry_n (response, kind, name,
-                               name_len, value,
-                               value_len) ? MHD_YES : MHD_NO;
+  return true;
 }
 
 
@@ -341,19 +323,23 @@ connection_value_has_close (const char *value,
  * header, "close" token (if any) will be de-duplicated and moved to the first
  * position.
  *
+ * The @a value must be already checked by is_response_entry_ok(): this
+ * function does not check it for CR and LF characters.
+ *
  * @param response the response to add a header to
- * @param value the value to add
+ * @param value the value to add, does not need to be zero-terminated
+ * @param value_len the length of the @a value
  * @return #MHD_NO on error (no memory).
  */
 static enum MHD_Result
 add_response_header_connection (struct MHD_Response *response,
-                                const char *value)
+                                const char *value,
+                                size_t value_len)
 {
   static const char *key = MHD_HTTP_HEADER_CONNECTION;
   /** the length of the "Connection" key */
   static const size_t key_len =
     MHD_STATICSTR_LEN_ (MHD_HTTP_HEADER_CONNECTION);
-  size_t value_len; /**< the length of the @a value */
   size_t old_value_len; /**< the length of the existing "Connection" value */
   size_t buf_size;  /**< the size of the buffer */
   size_t norm_len;  /**< the length of the normalised value */
@@ -362,10 +348,6 @@ add_response_header_connection (struct MHD_Response *response,
   bool value_has_close; /**< the @a value has "close" token */
   bool already_has_close; /**< existing "Connection" header has "close" token */
   size_t pos = 0;   /**< position of addition in the @a buf */
-
-  if ( (NULL != strchr (value, '\r')) ||
-       (NULL != strchr (value, '\n')) )
-    return MHD_NO;
 
   if (0 != (response->flags_auto & MHD_RAF_HAS_CONNECTION_HDR))
   {
@@ -391,7 +373,6 @@ add_response_header_connection (struct MHD_Response *response,
   else
     old_value_len = 0;
 
-  value_len = strlen (value);
   if (value_len >= SSIZE_MAX)
     return MHD_NO;
   /* Additional space for normalisation and zero-termination */
@@ -627,12 +608,13 @@ del_response_header_connection (struct MHD_Response *response,
  *
  * Headers are used in order as they were added.
  *
- * @param response the response to add a header to
- * @param header the header name to add
- * @param content the header value to add, can be an empty string
+ * @param response the response to add a header to; the NULL is tolerated
+ * @param header the header name to add; the NULL is tolerated
+ * @param content the header value to add, can be an empty string;
+ *                the NULL is tolerated
  * @return #MHD_YES on success,
- *         #MHD_NO on error (i.e. invalid header or content format),
- *         or out of memory
+ *         #MHD_NO on error (i.e. invalid header or content format, or NULL
+ *         in any argument), or out of memory
  * @ingroup response
  */
 _MHD_EXTERN enum MHD_Result
@@ -640,23 +622,49 @@ MHD_add_response_header (struct MHD_Response *response,
                          const char *header,
                          const char *content)
 {
-  if (MHD_str_equal_caseless_ (header, MHD_HTTP_HEADER_CONNECTION))
-    return add_response_header_connection (response, content);
+  size_t header_len;
+  size_t content_len;
 
-  if (MHD_str_equal_caseless_ (header,
-                               MHD_HTTP_HEADER_TRANSFER_ENCODING))
+  if (NULL == response)
+    return MHD_NO;
+  if ((NULL == header) || (NULL == content))
+    return MHD_NO;
+
+  header_len = strlen (header);
+  content_len = strlen (content);
+
+  if (! is_response_entry_ok (header,
+                              header_len,
+                              content,
+                              content_len))
+    return MHD_NO;
+
+  if (MHD_str_equal_caseless_s_bin_n_ (MHD_HTTP_HEADER_CONNECTION,
+                                       header,
+                                       header_len))
+    return add_response_header_connection (response,
+                                           content,
+                                           content_len);
+
+  if (MHD_str_equal_caseless_s_bin_n_ (MHD_HTTP_HEADER_TRANSFER_ENCODING,
+                                       header,
+                                       header_len))
   {
-    if (! MHD_str_equal_caseless_ (content, "chunked"))
+    if (! MHD_str_equal_caseless_s_bin_n_ ("chunked",
+                                           content,
+                                           content_len))
       return MHD_NO;   /* Only "chunked" encoding is allowed */
     if (0 != (response->flags_auto & MHD_RAF_HAS_TRANS_ENC_CHUNKED))
       return MHD_YES;  /* Already has "chunked" encoding header */
     if ( (0 != (response->flags_auto & MHD_RAF_HAS_CONTENT_LENGTH)) &&
          (0 == (MHD_RF_INSANITY_HEADER_CONTENT_LENGTH & response->flags)) )
       return MHD_NO; /* Has "Content-Length" header and no "Insanity" flag */
-    if (MHD_NO != add_response_entry (response,
-                                      MHD_HEADER_KIND,
-                                      header,
-                                      content))
+    if (MHD_add_response_entry_no_check_ (response,
+                                          MHD_HEADER_KIND,
+                                          header,
+                                          header_len,
+                                          content,
+                                          content_len))
     {
       response->flags_auto =
         (enum MHD_ResponseAutoFlags) (response->flags_auto
@@ -665,14 +673,15 @@ MHD_add_response_header (struct MHD_Response *response,
     }
     return MHD_NO;
   }
-  if (MHD_str_equal_caseless_ (header,
-                               MHD_HTTP_HEADER_DATE))
+  if (MHD_str_equal_caseless_s_bin_n_ (MHD_HTTP_HEADER_DATE,
+                                       header,
+                                       header_len))
   {
     struct MHD_HTTP_Res_Header *old_hdr;
 
     /* The value is HTTP-date and cannot be empty.
        See RFC 9110, Section 6.6.1 */
-    if ('\0' == content[0])
+    if (0 == content_len)
       return MHD_NO;
 
     old_hdr = NULL;
@@ -685,10 +694,12 @@ MHD_add_response_header (struct MHD_Response *response,
       mhd_assert (NULL != old_hdr);
     }
 
-    if (MHD_NO == add_response_entry (response,
-                                      MHD_HEADER_KIND,
-                                      header,
-                                      content))
+    if (! MHD_add_response_entry_no_check_ (response,
+                                            MHD_HEADER_KIND,
+                                            header,
+                                            header_len,
+                                            content,
+                                            content_len))
       return MHD_NO;
 
     response->flags_auto =
@@ -706,8 +717,9 @@ MHD_add_response_header (struct MHD_Response *response,
     return MHD_YES;
   }
 
-  if (MHD_str_equal_caseless_ (header,
-                               MHD_HTTP_HEADER_CONTENT_LENGTH))
+  if (MHD_str_equal_caseless_s_bin_n_ (MHD_HTTP_HEADER_CONTENT_LENGTH,
+                                       header,
+                                       header_len))
   {
     /* Generally MHD sets automatically correct "Content-Length" always when
      * needed.
@@ -719,12 +731,14 @@ MHD_add_response_header (struct MHD_Response *response,
     {
       /* The value is 1*DIGIT and cannot be empty.
          See RFC 9110, Section 8.6 */
-      if ('\0' == content[0])
+      if (0 == content_len)
         return MHD_NO;
-      if (MHD_NO != add_response_entry (response,
-                                        MHD_HEADER_KIND,
-                                        header,
-                                        content))
+      if (MHD_add_response_entry_no_check_ (response,
+                                            MHD_HEADER_KIND,
+                                            header,
+                                            header_len,
+                                            content,
+                                            content_len))
       {
         response->flags_auto =
           (enum MHD_ResponseAutoFlags) (response->flags_auto
@@ -735,10 +749,12 @@ MHD_add_response_header (struct MHD_Response *response,
     return MHD_NO;
   }
 
-  return add_response_entry (response,
-                             MHD_HEADER_KIND,
-                             header,
-                             content);
+  return MHD_add_response_entry_no_check_ (response,
+                                           MHD_HEADER_KIND,
+                                           header,
+                                           header_len,
+                                           content,
+                                           content_len) ? MHD_YES : MHD_NO;
 }
 
 
@@ -747,10 +763,13 @@ MHD_add_response_header (struct MHD_Response *response,
  *
  * The strings @a footer and @a content are copied to the response.
  *
- * @param response the response to add the footer to
- * @param footer the footer name to add
- * @param content the footer value to add, can be an empty string
- * @return #MHD_NO on error (i.e. invalid footer or content format).
+ * @param response the response to add the footer to; the NULL is tolerated
+ * @param footer the footer name to add; the NULL is tolerated
+ * @param content the footer value to add, can be an empty string;
+ *                the NULL is tolerated
+ * @return #MHD_YES on success,
+ *         #MHD_NO on error (i.e. invalid footer or content format, or NULL
+ *         in any argument), or out of memory
  * @ingroup response
  */
 _MHD_EXTERN enum MHD_Result
@@ -758,10 +777,29 @@ MHD_add_response_footer (struct MHD_Response *response,
                          const char *footer,
                          const char *content)
 {
-  return add_response_entry (response,
-                             MHD_FOOTER_KIND,
-                             footer,
-                             content);
+  size_t footer_len;
+  size_t content_len;
+
+  if (NULL == response)
+    return MHD_NO;
+  if ((NULL == footer) || (NULL == content))
+    return MHD_NO;
+
+  footer_len = strlen (footer);
+  content_len = strlen (content);
+
+  if (! is_response_entry_ok (footer,
+                              footer_len,
+                              content,
+                              content_len))
+    return MHD_NO;
+
+  return MHD_add_response_entry_no_check_ (response,
+                                           MHD_FOOTER_KIND,
+                                           footer,
+                                           footer_len,
+                                           content,
+                                           content_len) ? MHD_YES : MHD_NO;
 }
 
 
@@ -771,12 +809,16 @@ MHD_add_response_footer (struct MHD_Response *response,
  * For a "Connection" header, @a content lists the tokens to remove.
  * The header is deleted if no tokens remain.
  *
- * @param response the response to remove a header from
- * @param header the name of the header (or footer) to delete
- * @param content the value of the header (or footer) to delete
+ * @param response the response to remove a header from;
+ *                 the NULL is tolerated
+ * @param header the name of the header (or footer) to delete;
+ *               the NULL is tolerated
+ * @param content the value of the header (or footer) to delete;
+ *                the NULL is tolerated
  * @return #MHD_YES if the header (or footer) or at least one "Connection"
  *         token has been removed,
- *         #MHD_NO if no such header (or footer) or token is found
+ *         #MHD_NO if no such header (or footer) or token is found, or if
+ *         any argument is NULL
  * @ingroup response
  */
 _MHD_EXTERN enum MHD_Result
@@ -787,6 +829,11 @@ MHD_del_response_header (struct MHD_Response *response,
   struct MHD_HTTP_Res_Header *pos;
   size_t header_len;
   size_t content_len;
+
+  if (NULL == response)
+    return MHD_NO;
+  if ((NULL == header) || (NULL == content))
+    return MHD_NO;
 
   header_len = strlen (header);
 

@@ -2249,8 +2249,9 @@ MHD_add_response_header() also prevents applications from setting a
 ``Content-Length'' header. MHD will automatically set a correct
 ``Content-Length'' header if it is possible and allowed.
 
-Return @code{MHD_NO} on error (i.e. invalid header or content format or
-memory allocation error).
+Return @code{MHD_YES} on success, @code{MHD_NO} on error (i.e. invalid
+header or content format, @code{NULL} in any argument or memory
+allocation error).
 @end deftypefun
 
 
@@ -2267,8 +2268,9 @@ Footers are useful for adding cryptographic checksums to the reply or to
 signal errors encountered during data generation.  This call was introduced
 in MHD 0.9.3.
 
-Return @code{MHD_NO} on error (i.e. invalid header or content format or
-memory allocation error).
+Return @code{MHD_YES} on success, @code{MHD_NO} on error (i.e. invalid
+footer or content format, @code{NULL} in any argument or memory
+allocation error).
 @end deftypefun
 
 
@@ -2280,7 +2282,7 @@ if no tokens remain.
 
 Return @code{MHD_YES} if the header (or footer) or at least one
 ``Connection'' token has been removed, @code{MHD_NO} if no such header
-(or footer) or token is found.
+(or footer) or token is found, or if any argument is @code{NULL}.
 @end deftypefun
 
 

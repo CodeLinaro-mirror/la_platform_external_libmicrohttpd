@@ -101,7 +101,7 @@ MHD_C_DECLRATIONS_START_HERE_
  * they are parsed as decimal numbers.
  * Example: 0x01093001 = 1.9.30-1.
  */
-#define MHD_VERSION 0x01001112
+#define MHD_VERSION 0x01001113
 
 /* If generic headers don't work on your platform, include headers
    which define 'va_list', 'size_t', 'ssize_t', 'intptr_t', 'off_t',
@@ -4636,12 +4636,13 @@ MHD_destroy_response (struct MHD_Response *response);
  *
  * Headers are used in order as they were added.
  *
- * @param response the response to add a header to
- * @param header the header name to add
- * @param content the header value to add, can be an empty string
+ * @param response the response to add a header to; the NULL is tolerated
+ * @param header the header name to add; the NULL is tolerated
+ * @param content the header value to add, can be an empty string;
+ *                the NULL is tolerated
  * @return #MHD_YES on success,
- *         #MHD_NO on error (i.e. invalid header or content format),
- *         or out of memory
+ *         #MHD_NO on error (i.e. invalid header or content format, or NULL
+ *         in any argument), or out of memory
  * @ingroup response
  */
 _MHD_EXTERN enum MHD_Result
@@ -4655,10 +4656,13 @@ MHD_add_response_header (struct MHD_Response *response,
  *
  * The strings @a footer and @a content are copied to the response.
  *
- * @param response the response to add the footer to
- * @param footer the footer name to add
- * @param content the footer value to add, can be an empty string
- * @return #MHD_NO on error (i.e. invalid footer or content format).
+ * @param response the response to add the footer to; the NULL is tolerated
+ * @param footer the footer name to add; the NULL is tolerated
+ * @param content the footer value to add, can be an empty string;
+ *                the NULL is tolerated
+ * @return #MHD_YES on success,
+ *         #MHD_NO on error (i.e. invalid footer or content format, or NULL
+ *         in any argument), or out of memory
  * @ingroup response
  */
 _MHD_EXTERN enum MHD_Result
@@ -4673,12 +4677,16 @@ MHD_add_response_footer (struct MHD_Response *response,
  * For a "Connection" header, @a content lists the tokens to remove.
  * The header is deleted if no tokens remain.
  *
- * @param response the response to remove a header from
- * @param header the name of the header (or footer) to delete
- * @param content the value of the header (or footer) to delete
+ * @param response the response to remove a header from;
+ *                 the NULL is tolerated
+ * @param header the name of the header (or footer) to delete;
+ *               the NULL is tolerated
+ * @param content the value of the header (or footer) to delete;
+ *                the NULL is tolerated
  * @return #MHD_YES if the header (or footer) or at least one "Connection"
  *         token has been removed,
- *         #MHD_NO if no such header (or footer) or token is found
+ *         #MHD_NO if no such header (or footer) or token is found, or if
+ *         any argument is NULL
  * @ingroup response
  */
 _MHD_EXTERN enum MHD_Result
