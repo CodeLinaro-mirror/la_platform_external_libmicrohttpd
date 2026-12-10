@@ -883,6 +883,15 @@ ahc_echo (void *cls,
         mhdErrorExitDesc ("Wrong requests sequence");
       }
 
+      /* NULL response is tolerated, but nothing can be queued */
+      if (MHD_NO !=
+          MHD_queue_auth_required_response3 (
+            connection, REALM_VAL, OPAQUE_VALUE, "/", NULL, 0,
+            (enum MHD_DigestAuthMultiQOP) qop,
+            (enum MHD_DigestAuthMultiAlgo3) algo3, test_userhash, 0))
+        mhdErrorExitDesc ("'MHD_queue_auth_required_response3()' " \
+                          "succeeded with NULL response");
+
       response =
         MHD_create_response_from_buffer_static (MHD_STATICSTR_LEN_ (DENIED),
                                                 (const void *) DENIED);
@@ -985,6 +994,15 @@ ahc_echo (void *cls,
                  tr_p->req_num, tr_p->uri_num + 1);
         mhdErrorExitDesc ("Wrong requests sequence");
       }
+      /* NULL response is tolerated, but nothing can be queued */
+      if (MHD_NO !=
+          MHD_queue_auth_fail_response2 (connection, REALM_VAL, OPAQUE_VALUE,
+                                         NULL, 0,
+                                         test_sha256 ?
+                                         MHD_DIGEST_ALG_SHA256 :
+                                         MHD_DIGEST_ALG_MD5))
+        mhdErrorExitDesc ("'MHD_queue_auth_fail_response2()' " \
+                          "succeeded with NULL response");
       response =
         MHD_create_response_from_buffer_static (MHD_STATICSTR_LEN_ (DENIED),
                                                 (const void *) DENIED);
@@ -1081,6 +1099,12 @@ ahc_echo (void *cls,
                  tr_p->req_num, tr_p->uri_num + 1);
         mhdErrorExitDesc ("Wrong requests sequence");
       }
+      /* NULL response is tolerated, but nothing can be queued */
+      if (MHD_NO !=
+          MHD_queue_auth_fail_response (connection, REALM_VAL, OPAQUE_VALUE,
+                                        NULL, 0))
+        mhdErrorExitDesc ("'MHD_queue_auth_fail_response()' " \
+                          "succeeded with NULL response");
       response =
         MHD_create_response_from_buffer_static (MHD_STATICSTR_LEN_ (DENIED),
                                                 (const void *) DENIED);
