@@ -1443,6 +1443,9 @@ send_iov_nontls (struct MHD_Connection *connection,
 {
   ssize_t res;
   size_t items_to_send;
+#ifdef EPOLL_SUPPORT
+  size_t sent_before; /**< the number of items sent before this call */
+#endif /* EPOLL_SUPPORT */
 #ifdef HAVE_SENDMSG
   struct msghdr msg;
 #elif defined(MHD_WINSOCK_SOCKETS)
@@ -1545,13 +1548,24 @@ send_iov_nontls (struct MHD_Connection *connection,
   /* Some data has been sent */
   /* Adjust the internal tracking information for the iovec to
    * take this last send into account. */
+#ifdef EPOLL_SUPPORT
+  sent_before = r_iov->sent;
+#endif /* EPOLL_SUPPORT */
   MHD_iovec_track_advance_ (r_iov, (size_t) res);
   if (r_iov->cnt == r_iov->sent)
     post_send_setopt (connection, true, push_data);
 #ifdef EPOLL_SUPPORT
-  else
+  else if (items_to_send != r_iov->sent - sent_before)
+  {
+    /* Only part of the submitted data has been sent:
+       the socket is not write-ready anymore */
     MHD_EPOLL_STATE_CLEAR_FLAGS_ (&connection->epoll_state,
                                   MHD_EPOLL_STATE_WRITE_READY);
+  }
+  /* Otherwise all submitted items have been sent completely, but more
+     items remain as the number of items per call is limited.  The socket
+     may still be write-ready and no new edge-triggered event could be
+     reported for it, so the "write-ready" state must be kept. */
 #endif /* EPOLL_SUPPORT */
 
   return res;
