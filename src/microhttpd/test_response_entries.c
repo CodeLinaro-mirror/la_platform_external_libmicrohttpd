@@ -175,6 +175,11 @@ main (int argc,
 
   /* ** Test "Connection:" header ** */
 
+  /* The expected values below follow the current choice of MHD: the "close"
+     token is always placed first in the "Connection:" header.  Neither the
+     API contract nor RFC 9110 (Section 7.6.1) requires this order.  If MHD
+     changes this behaviour, this test must be updated. */
+
   if ((MHD_NO != MHD_add_response_header (r, "Connection", "")) ||
       (! expect_str (MHD_get_response_header (r, "Connection"), NULL)))
   {
@@ -649,6 +654,110 @@ main (int argc,
   {
     fprintf (stderr,
              "Empty token was added successfully to \"Connection\" header.\n");
+    MHD_destroy_response (r);
+    return 3;
+  }
+  if (! expect_str (MHD_get_response_header (r, "Connection"), NULL))
+  {
+    MHD_destroy_response (r);
+    return 3;
+  }
+
+  /* Tokens starting with "close" are not always the "close" token.
+     Previously the wrong detection was in assert() in MHD. */
+  if (MHD_YES != MHD_add_response_header (r, "Connection", "closed"))
+  {
+    fprintf (stderr, "Cannot add \"Connection\" header with \"closed\".\n");
+    MHD_destroy_response (r);
+    return 3;
+  }
+  if (! expect_str (MHD_get_response_header (r, "Connection"), "closed"))
+  {
+    MHD_destroy_response (r);
+    return 3;
+  }
+  if (MHD_YES != MHD_add_response_header (r, "Connection", "x"))
+  {
+    fprintf (stderr, "Cannot add a token to \"Connection\" header.\n");
+    MHD_destroy_response (r);
+    return 3;
+  }
+  if (! expect_str (MHD_get_response_header (r, "Connection"), "closed, x"))
+  {
+    MHD_destroy_response (r);
+    return 3;
+  }
+  if (MHD_YES != MHD_add_response_header (r, "Connection", "close"))
+  {
+    fprintf (stderr, "Cannot add \"close\" to \"Connection\" header.\n");
+    MHD_destroy_response (r);
+    return 3;
+  }
+  if (! expect_str (MHD_get_response_header (r, "Connection"),
+                    "close, closed, x"))
+  {
+    MHD_destroy_response (r);
+    return 3;
+  }
+  if (MHD_YES != MHD_del_response_header (r, "Connection", "close"))
+  {
+    fprintf (stderr, "Cannot remove \"close\" from \"Connection\" header.\n");
+    MHD_destroy_response (r);
+    return 3;
+  }
+  if (! expect_str (MHD_get_response_header (r, "Connection"), "closed, x"))
+  {
+    MHD_destroy_response (r);
+    return 3;
+  }
+  if (MHD_YES != MHD_add_response_header (r, "Connection", "y"))
+  {
+    fprintf (stderr, "Cannot add a token to \"Connection\" header.\n");
+    MHD_destroy_response (r);
+    return 3;
+  }
+  if (! expect_str (MHD_get_response_header (r, "Connection"), "closed, x, y"))
+  {
+    MHD_destroy_response (r);
+    return 3;
+  }
+  if (MHD_YES != MHD_del_response_header (r, "Connection", "closed, x, y"))
+  {
+    fprintf (stderr, "Cannot remove tokens from \"Connection\".\n");
+    MHD_destroy_response (r);
+    return 3;
+  }
+  if (! expect_str (MHD_get_response_header (r, "Connection"), NULL))
+  {
+    MHD_destroy_response (r);
+    return 3;
+  }
+  /* The values shorter than the "close" token */
+  if (MHD_YES != MHD_add_response_header (r, "Connection", "x"))
+  {
+    fprintf (stderr, "Cannot add \"Connection\" header.\n");
+    MHD_destroy_response (r);
+    return 3;
+  }
+  if (! expect_str (MHD_get_response_header (r, "Connection"), "x"))
+  {
+    MHD_destroy_response (r);
+    return 3;
+  }
+  if (MHD_YES != MHD_add_response_header (r, "Connection", "y"))
+  {
+    fprintf (stderr, "Cannot add a token to \"Connection\" header.\n");
+    MHD_destroy_response (r);
+    return 3;
+  }
+  if (! expect_str (MHD_get_response_header (r, "Connection"), "x, y"))
+  {
+    MHD_destroy_response (r);
+    return 3;
+  }
+  if (MHD_YES != MHD_del_response_header (r, "Connection", "x, y"))
+  {
+    fprintf (stderr, "Cannot remove tokens from \"Connection\".\n");
     MHD_destroy_response (r);
     return 3;
   }
