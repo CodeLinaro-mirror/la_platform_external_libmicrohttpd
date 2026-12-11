@@ -1493,6 +1493,13 @@ run_usock (void *cls)
 
 
 /**
+ * The protocol offered by the client and selected by the server.
+ * The protocol name must be a token (RFC 9110, Section 7.8).
+ */
+#define TEST_UPGRADE_PROTOCOL "Hello-World-Protocol"
+
+
+/**
  * Main function for the thread that runs the client-side of the
  * interaction with the upgraded socket.
  *
@@ -1504,7 +1511,9 @@ run_usock_client (void *cls)
   struct wr_socket *sock = cls;
 
   send_all_stext (sock,
-                  "GET / HTTP/1.1\r\nHost: localhost\r\nConnection: Upgrade\r\n\r\n");
+                  "GET / HTTP/1.1\r\nHost: localhost\r\n" \
+                  "Connection: Upgrade\r\n" \
+                  "Upgrade: " TEST_UPGRADE_PROTOCOL "\r\n\r\n");
   recv_hdr (sock);
   send_all (sock, rclient_msg, rclient_msg_size);
   recv_all (sock, app_msg, app_msg_size);
@@ -1641,6 +1650,7 @@ ahc_upgrade (void *cls,
              void **req_cls)
 {
   struct MHD_Response *resp;
+  const char *upgrade_hdr;
   (void) cls;
   (void) url;
   (void) method;                        /* Unused. Silent compiler warning. */
@@ -1654,6 +1664,14 @@ ahc_upgrade (void *cls,
     mhdErrorExitDesc ("'*req_cls' value is NULL");
   if (! pthread_equal (**((pthread_t **) req_cls), pthread_self ()))
     mhdErrorExitDesc ("ahc_upgrade() is called in wrong thread");
+  /* The server must not switch to a protocol that was not offered by
+     the client (RFC 9110, Section 7.8) */
+  upgrade_hdr = MHD_lookup_connection_value (connection,
+                                             MHD_HEADER_KIND,
+                                             MHD_HTTP_HEADER_UPGRADE);
+  if ((NULL == upgrade_hdr) ||
+      (0 != strcmp (upgrade_hdr, TEST_UPGRADE_PROTOCOL)))
+    mhdErrorExitDesc ("The request has no expected \"Upgrade\" header");
   resp = MHD_create_response_for_upgrade (&upgrade_cb,
                                           NULL);
   if (NULL == resp)
@@ -1666,7 +1684,7 @@ ahc_upgrade (void *cls,
                       "without \"Upgrade\" header");
   if (MHD_YES != MHD_add_response_header (resp,
                                           MHD_HTTP_HEADER_UPGRADE,
-                                          "Hello World Protocol"))
+                                          TEST_UPGRADE_PROTOCOL))
     mhdErrorExitDesc ("MHD_add_response_header() failed");
   if (MHD_YES != MHD_queue_response (connection,
                                      MHD_HTTP_SWITCHING_PROTOCOLS,
