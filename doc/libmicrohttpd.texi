@@ -2375,7 +2375,7 @@ upgrade is performed is negotiated between server and client in
 additional headers, in particular the ``Upgrade'' header.
 
 MHD supports switching protocols using this mechanism only if the
-@code{MHD_ALLOW_SUSPEND_RESUME} flag has been set when starting
+@code{MHD_ALLOW_UPGRADE} flag has been set when starting
 the daemon.  If this flag has been set, applications can upgrade
 a connection by queueing a response (using the
 @code{MHD_HTTP_SWITCHING_PROTOCOLS} status code) which must
