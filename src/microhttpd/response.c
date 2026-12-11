@@ -996,7 +996,7 @@ MHD_check_response_header_token_ci (const struct MHD_Response *response,
   mhd_assert (0 != token_len);
 
   /* Token must not contain binary zero! */
-  mhd_assert (strlen (token) == token_len);
+  mhd_assert (NULL == memchr (token, 0, token_len));
 
   for (pos = response->first_header;
        NULL != pos;
