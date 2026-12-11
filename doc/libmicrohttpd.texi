@@ -2361,18 +2361,18 @@ We should not modify the value, unless we know what we are doing.
 @cindex WebSockets
 @cindex Upgrade
 @cindex HTTP2
-@cindex RFC2817
+@cindex RFC9110
 
-With RFC 2817 a mechanism to switch protocols within HTTP was
-introduced.  Here, a client sends a request with a ``Connection:
-Upgrade'' header.  The server responds with a ``101 Switching
-Protocols'' response header, after which the two parties begin to
-speak a different (non-HTTP) protocol over the TCP connection.
+RFC 9110, Section 7.8, defines how to switch protocols on an HTTP/1.1
+connection.  The client offers protocols in the @code{Upgrade} header
+field and sends @code{Connection: Upgrade}.  If the server agrees to
+switch, it sends a @code{101 Switching Protocols} response (RFC 9110,
+Section 15.2.2) with an @code{Upgrade} header field indicating the
+selected protocol.  The client and server then use the new protocol
+on the same connection.
 
 This mechanism is used for upgrading HTTP 1.1 connections to HTTP2 or
-HTTPS, as well as for implementing WebSockets.  Which protocol
-upgrade is performed is negotiated between server and client in
-additional headers, in particular the ``Upgrade'' header.
+HTTPS, as well as for implementing WebSockets.
 
 MHD supports switching protocols using this mechanism only if the
 @code{MHD_ALLOW_UPGRADE} flag has been set when starting
