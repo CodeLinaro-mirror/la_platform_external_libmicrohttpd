@@ -601,13 +601,13 @@ process can continue to use the socket.
 @item MHD_ALLOW_SUSPEND_RESUME
 Enables using @code{MHD_suspend_connection} and
 @code{MHD_resume_connection}, as performing these calls requires some
-additional inter-thred communication channels to be created, and code
+additional inter-thread communication channels to be created, and code
 not using these calls should not pay the cost.
 
 @item MHD_USE_TCP_FASTOPEN
 @cindex listen
 Enable TCP_FASTOPEN on the listen socket.  TCP_FASTOPEN is currently
-supported on Linux >= 3.6.  On other systems using this option with
+supported on Linux >= 3.6.  On other systems, using this option will
 cause @code{MHD_start_daemon} to fail.
 
 

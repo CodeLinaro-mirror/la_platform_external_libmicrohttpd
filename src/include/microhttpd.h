@@ -1500,8 +1500,8 @@ enum MHD_FLAG
 
   /**
    * Enable TCP_FASTOPEN option.  This option is only available on Linux with a
-   * kernel >= 3.6.  On other systems, using this option cases #MHD_start_daemon
-   * to fail.
+   * kernel >= 3.6.  On other systems, using this option causes
+   * #MHD_start_daemon to fail.
    */
   MHD_USE_TCP_FASTOPEN = 16384,
 
